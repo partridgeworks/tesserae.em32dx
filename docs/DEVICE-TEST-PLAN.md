@@ -43,7 +43,7 @@ rough.
 
 ## 4. Real Tesserae (20 min)
 
-- [ ] Install `server/hardware/samsung/em32dx.json` on wyse1 (SETUP §7).
+- [x] Install `server/hardware/samsung/em32dx.json` on wyse1 (SETUP §7; done 2026-12-10, kind loads, probe answers 403).
 - [ ] config.json `serverUrl: "http://192.168.1.4:8765"`, restart app.
 - [ ] Register in Tesserae (Carl), bind a dashboard, press Send.
 - [ ] Frame appears 1:1, upright. Compare `circuitpython_png` vs `pi_png`

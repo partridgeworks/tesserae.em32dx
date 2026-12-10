@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tesserae</title>
+  <link rel="stylesheet" href="css/app.css">
+  <!-- Samsung B2B APIs: only present on the device; harmless 404 elsewhere. -->
+  <script src="$B2BAPIS/b2bapis/b2bapis.js"></script>
+</head>
+<body>
+  <div id="panel"></div>
+  <div id="status"></div>
+  <div id="settings">
+    <div>Tesserae server URL</div>
+    <input id="server-url" type="url" placeholder="http://192.168.1.4:8765">
+    <div>Pairing code (optional, from Settings → Devices → Pair new device)</div>
+    <input id="code" inputmode="numeric" maxlength="6" placeholder="123456">
+    <div id="settings-info"></div>
+    <p>
+      <button id="save">Save</button><button id="pair-code">Pair with code</button>
+      <button id="forget">Forget pairing</button><button id="cancel">Close</button>
+    </p>
+  </div>
+  <script src="js/tesserae-client.js"></script>
+  <script src="js/cycle.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/platform/sim.js"></script>
+  <script src="js/platform/tizen.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

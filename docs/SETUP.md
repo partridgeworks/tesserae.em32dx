@@ -23,20 +23,28 @@ Samsung's docs, Frame's on-device results win and are noted.
    opposite in 2026, before Frame's result; if Certificate Manager refuses
    Partner for you, see "If Partner is refused" below.)
 
-## 2. Tizen Studio + TV extensions on the Mac (do now)
+## 2. Tizen Studio + TV extensions on the Mac (done 2026-12-10)
 
-1. Download Tizen Studio (6.x) from <https://developer.tizen.org/development/tizen-studio/download>.
-   Frame used 6.1. The CLI-only installer is enough if you don't want the IDE.
-   Install to the default `~/tizen-studio` (our scripts look there; override with
-   `TIZEN_CLI=/path/to/tizen`).
-2. Run the Package Manager (`~/tizen-studio/package-manager/package-manager.bin`, or
-   from the IDE: Tools → Package Manager) and install, under **Extension SDK**:
-   - **TV Extensions** (8.0 or later; the EMDX model group recommends "TV
-     Extension 8.0 or higher")
-   - **Samsung Certificate Extension** (must be **2.0.73 or later**: older ones
-     cannot create certificates since September 2025)
-3. Check the CLI: `~/tizen-studio/tools/ide/bin/tizen version` and
-   `~/tizen-studio/tools/sdb version`.
+Installed on Carl's Mac without the IDE, from download.tizen.org (the x86-64
+build runs under Rosetta on Apple Silicon):
+
+```
+curl -fLO https://download.tizen.org/sdk/Installer/tizen-studio_6.1/web-cli_Tizen_Studio_6.1_macos-64.bin   # 280 MB, self-checks its md5
+chmod +x web-cli_Tizen_Studio_6.1_macos-64.bin
+./web-cli_Tizen_Studio_6.1_macos-64.bin --accept-license ~/tizen-studio
+~/tizen-studio/package-manager/package-manager-cli.bin install --accept-license \
+    Certificate-Manager cert-add-on TV-SAMSUNG-Public-WebAppDevelopment \
+    TV-SAMSUNG-Extension-Tools TV-SAMSUNG-Extension-Resources
+```
+
+Result: Tizen CLI 2.5.25, Certificate Manager 3.1.3, Samsung Certificate
+Extension 2.0.75 (2.0.73+ is required since September 2025), TV Extensions
+10.0.0 (covers Tizen 8.0). Emulators skipped: they don't run on Apple Silicon.
+The Certificate Manager app is
+`~/tizen-studio/tools/certificate-manager/certificate-manager.app`.
+`tools/package.sh` was checked end to end with a throwaway Tizen certificate
+(builds, signs, writes `sssp_config.xml`; the dev server serves both with
+`Content-Length`).
 
 Apple Silicon: the IDE, CLI, sdb and Certificate Manager are Java/native tools
 that run on macOS; the **TV emulator does not** (QEMU/HAXM, x86 only), and there

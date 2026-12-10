@@ -80,7 +80,7 @@ network first.
 ## 4. Create the certificate (needs the DUID)
 
 Tizen Studio → Tools → **Certificate Manager** → **+** → **Samsung** → device
-type **TV** → profile name `em32dx`:
+type **TV** → profile name `PartridgeWorks` (the author certificate already exists in `~/SamsungCertificate/PartridgeWorks/`; choose to use it):
 
 1. Author certificate: create new; sign in with your Samsung Account when asked.
    Keep the password somewhere safe (password manager); don't put it in the repo.
@@ -102,7 +102,7 @@ the server-push fallback in [DESIGN.md](DESIGN.md#fallback).
 ## 5. Build, sign, install
 
 ```
-tools/package.sh PartridgeWorks           # signs with profile "em32dx", writes dist/TessEM32dx.wgt and dist/sssp_config.xml
+tools/package.sh PartridgeWorks           # signs with profile "PartridgeWorks", writes dist/TessEM32dx.wgt and dist/sssp_config.xml
 node tools/dev-server.js           # serves them at http://192.168.1.20:8790/install/
 ```
 

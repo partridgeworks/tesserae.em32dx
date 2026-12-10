@@ -1,0 +1,28 @@
+{
+  "tesserae_compat": "1.x",
+  "id": "samsung_em32dx",
+  "name": "Samsung EM32DX (32\" Color E-Paper)",
+  "vendor": "Samsung",
+  "url": "https://www.samsung.com/uk/business/smart-signage/e-paper/",
+  "icon": "frame-corners",
+  "description": "Samsung's 31.5\" E Ink Spectra 6 signage panel (EMDX series, Tizen 8.0), 2560x1440 native, hung portrait as 1440x2560, on its own 4600 mAh battery. Runs the tesserae.em32dx Tizen custom app (https://github.com/partridgeworks/tesserae.em32dx), which speaks the v1 REST device API, paints the frame 1:1 and schedules its own wake-up with the panel's E-Paper API before a full Wi-Fi-off sleep.",
+  "protocol": "esp32_client",
+  "renderers": [
+    "circuitpython_png",
+    "pi_png"
+  ],
+  "panel": {
+    "w": 1440,
+    "h": 2560,
+    "orientation": "portrait",
+    "name": "31.5\" E Ink Spectra 6 (2560x1440)",
+    "gamut": "spectra_6",
+    "native_w": 2560,
+    "native_h": 1440
+  },
+  "buttons": false,
+  "touch": false,
+  "refresh_floor_s": 300,
+  "image_format": "png",
+  "notes_md": "Client app and install guide: https://github.com/partridgeworks/tesserae.em32dx. The app needs a Samsung TV certificate at Partner level issued for this panel's DUID (Tizen Studio + Samsung Certificate Extension) and installs through the panel's Custom content source. `circuitpython_png` (default) sends an indexed PNG already dithered to the six Spectra 6 inks, so the dither choice on the device card applies; `pi_png` sends full-colour RGB and leaves dithering to Samsung's own pipeline. Each wake costs a cold boot and a full ~40 s Spectra 6 refresh, so keep the sleep interval at 15 minutes or more on battery; the panel cannot be woken over the network from full sleep (EM32DX, single Wi-Fi radio)."
+}

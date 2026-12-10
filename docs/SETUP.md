@@ -102,7 +102,7 @@ the server-push fallback in [DESIGN.md](DESIGN.md#fallback).
 ## 5. Build, sign, install
 
 ```
-tools/package.sh em32dx           # signs with profile "em32dx", writes dist/TessEM32dx.wgt and dist/sssp_config.xml
+tools/package.sh PartridgeWorks           # signs with profile "em32dx", writes dist/TessEM32dx.wgt and dist/sssp_config.xml
 node tools/dev-server.js           # serves them at http://192.168.1.20:8790/install/
 ```
 

@@ -46,7 +46,7 @@ against a real Tesserae server instead.
 ## On the panel
 
 ```
-tools/package.sh em32dx           # sign with your Certificate Manager profile
+tools/package.sh PartridgeWorks           # sign with your Certificate Manager profile
 node tools/dev-server.js           # also serves dist/ at /install/
 ```
 

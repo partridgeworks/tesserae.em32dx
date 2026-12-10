@@ -1,0 +1,11 @@
+{
+  "name": "tesserae-em32dx",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tesserae dashboard client for the Samsung EM32DX colour e-paper display (Tizen web app)",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=18" }
+}

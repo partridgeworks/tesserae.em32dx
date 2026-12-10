@@ -99,7 +99,7 @@ function serveStatic(req, res, u) {
   if (!file.startsWith(APP_DIR)) return send(res, 403, { error: 'forbidden' });
   fs.readFile(file, (err, data) => {
     if (err) return send(res, 404, { error: 'not found' });
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
     res.end(data);
   });
 }

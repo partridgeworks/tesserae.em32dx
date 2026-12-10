@@ -3,8 +3,6 @@
  * Status pages use black on white with large type: they are drawn rarely
  * and must read at a distance on a 32" wall panel.
  *
- * If the OS presents a landscape viewport while the panel is mounted
- * portrait, set config.cssRotate to 90 or 270 and the whole panel is turned.
  */
 (function (root) {
   'use strict';
@@ -13,13 +11,9 @@
     this.panel = doc.getElementById('panel');
     this.statusEl = doc.getElementById('status');
     this.debug = !!(opts && opts.debug);
-    var rot = (opts && opts.cssRotate) || 0;
-    if (rot) {
-      this.panel.style.transformOrigin = 'top left';
-      this.panel.style.width = (opts.panelW) + 'px';
-      this.panel.style.height = (opts.panelH) + 'px';
-      this.panel.style.transform = rot === 90 ? 'translateX(' + opts.panelH + 'px) rotate(90deg)' : 'translateY(' + opts.panelW + 'px) rotate(270deg)';
-    }
+    // Frames arrive already rotated by Tesserae; status pages are HTML and get
+    // the same clockwise turn so they read upright on a portrait mount.
+    this.pageRotate = ((opts && opts.rotation) || 0) % 360;
   }
 
   UI.prototype.clear = function () {
@@ -61,7 +55,7 @@
     var d = this.doc;
     this.clear();
     var box = d.createElement('div');
-    box.className = 'page page-' + page.kind;
+    box.className = 'page page-' + page.kind + (this.pageRotate ? ' rot' + this.pageRotate : '');
     var h = d.createElement('h1');
     h.textContent = page.title;
     box.appendChild(h);

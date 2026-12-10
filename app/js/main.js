@@ -77,8 +77,8 @@
 
   loadPackagedConfig().then(function (pkg) {
     var cfg = Object.assign({}, pkg);
-    ['panelW', 'panelH', 'rotation', 'cssRotate'].forEach(function (k) { if (qs.has(k)) cfg[k] = Number(qs.get(k)); });
-    ui = new window.TesseraeUI(document, { debug: qs.has('debug') || !!cfg.debug, cssRotate: cfg.cssRotate, panelW: cfg.panelW || 1440, panelH: cfg.panelH || 2560 });
+    ['panelW', 'panelH', 'rotation'].forEach(function (k) { if (qs.has(k)) cfg[k] = Number(qs.get(k)); });
+    ui = new window.TesseraeUI(document, { debug: qs.has('debug') || !!cfg.debug, rotation: cfg.rotation === undefined ? window.TesseraeCycle.DEFAULTS.rotation : cfg.rotation });
     var name = pickPlatform();
     platform = window.TesseraePlatforms[name](ui, cfg);
     var store = new window.TesseraeStore(platform.storage || window.localStorage);

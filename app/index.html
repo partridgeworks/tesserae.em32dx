@@ -22,12 +22,40 @@
       <button id="forget">Forget pairing</button><button id="cancel">Close</button>
     </p>
   </div>
-  <script src="js/tesserae-client.js"></script>
-  <script src="js/cycle.js"></script>
-  <script src="js/store.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/platform/sim.js"></script>
-  <script src="js/platform/tizen.js"></script>
-  <script src="js/main.js"></script>
+  <script>
+  /*
+   * Loader. With "codeBase" in config.json (e.g. "http://192.168.1.153:8790/")
+   * the app's JS comes from that host at every start, so changes need no
+   * re-signed package; the bundled copy runs if the host does not answer.
+   * Leave codeBase out for normal use: whoever serves it runs code with the
+   * app's Partner privileges.
+   */
+  (function () {
+    var FILES = ['js/tesserae-client.js', 'js/cycle.js', 'js/store.js', 'js/ui.js',
+                 'js/platform/sim.js', 'js/platform/tizen.js', 'js/main.js'];
+    function load(base, i, ok, fail) {
+      if (i >= FILES.length) return ok();
+      var s = document.createElement('script');
+      s.src = base + FILES[i] + (base ? '?t=' + Date.now() : '');
+      s.onload = function () { load(base, i + 1, ok, fail); };
+      s.onerror = function () { fail(base + FILES[i]); };
+      document.body.appendChild(s);
+    }
+    function local() { window.TESSERAE_CODE = 'bundled'; load('', 0, function () {}, function (f) { console.error('missing ' + f); }); }
+    fetch('config.json').then(function (r) { return r.json(); }).catch(function () { return {}; }).then(function (cfg) {
+      var base = cfg.codeBase ? String(cfg.codeBase).replace(/\/?$/, '/') : '';
+      if (!base) return local();
+      // Probe first so a half-loaded mix of remote and bundled files cannot happen.
+      var ctl = window.AbortController ? new AbortController() : null;
+      var t = setTimeout(function () { if (ctl) ctl.abort(); }, 8000);
+      fetch(base + 'js/main.js', { cache: 'no-store', signal: ctl && ctl.signal }).then(function (r) {
+        clearTimeout(t);
+        if (!r.ok) throw new Error(r.status);
+        window.TESSERAE_CODE = base;
+        load(base, 0, function () {}, function () { location.reload(); });
+      }).catch(function () { clearTimeout(t); local(); });
+    });
+  })();
+  </script>
 </body>
 </html>

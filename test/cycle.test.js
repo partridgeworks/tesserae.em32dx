@@ -26,7 +26,7 @@ function fakeServer(opts = {}) {
     if (u.pathname.endsWith('/frame')) {
       if (s.frame === 200 && init.headers['If-None-Match'] === '"r1"') return new Response(null, { status: 304 });
       if (s.frame === 204) return new Response(null, { status: 204 });
-      return json(200, { url: '/renders/r1.png', format: 'png', render_id: 'r1', panel_w: 1440, panel_h: 2560 }, { ETag: '"r1"' });
+      return json(200, { url: '/renders/r1.png', format: 'png', render_id: 'r1', panel_w: 2560, panel_h: 1440 }, { ETag: '"r1"' });
     }
     if (u.pathname.endsWith('/status')) return json(200, { next_poll_s: s.nextPoll, server_time: 1000, config: { sleep_interval_s: 900 } });
     if (u.pathname.endsWith('/log')) return json(200, { ok: true });

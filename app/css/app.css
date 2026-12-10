@@ -1,6 +1,7 @@
 html, body { margin: 0; padding: 0; background: #fff; overflow: hidden; width: 100%; height: 100%; cursor: none; }
 #panel { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; background: #fff; }
 img.frame { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+img.frame.scaled { image-rendering: auto; }
 .page { box-sizing: border-box; padding: 8% 7%; font-family: "SamsungOne", "Helvetica Neue", Arial, sans-serif; color: #000; }
 .page h1 { font-size: 96px; line-height: 1.1; margin: 0 0 64px; font-weight: 700; }
 .page p { font-size: 52px; line-height: 1.35; margin: 0 0 28px; word-break: break-word; }

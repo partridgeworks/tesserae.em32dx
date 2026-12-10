@@ -28,7 +28,7 @@ const PORT = Number(opt('port', 8790));
 const PROXY = opt('proxy', '');
 const CHANGE_S = Number(opt('change', 120));
 const POLL_S = Number(opt('poll', 60));
-const W = Number(opt('w', 1440)), H = Number(opt('h', 2560));
+const W = Number(opt('w', 2560)), H = Number(opt('h', 1440)); // native landscape framebuffer
 const APP_DIR = path.join(__dirname, '..', 'app');
 
 const state = { registered: !!opt('auto-register', false), token: 'mock-token-' + Math.random().toString(36).slice(2, 8), devices: {}, calls: [], forceFrame: null, kindKnown: !opt('no-kind', false) };
@@ -104,6 +104,19 @@ function serveStatic(req, res, u) {
   });
 }
 
+const DIST_DIR = path.join(__dirname, '..', 'dist');
+function serveDist(req, res, name) {
+  if (!/^[A-Za-z0-9_.-]+$/.test(name)) return send(res, 404, { error: 'not found' });
+  const file = path.join(DIST_DIR, name);
+  fs.readFile(file, (err, data) => {
+    if (err) return send(res, 404, { error: 'not found; run tools/package.sh first' });
+    console.log(`[install] panel fetched ${name} (${data.length} bytes)`);
+    // Explicit Content-Length, no chunked encoding: the panel's downloader requires it.
+    res.writeHead(200, { 'Content-Type': name.endsWith('.xml') ? 'application/xml' : 'application/widget', 'Content-Length': data.length });
+    res.end(data);
+  });
+}
+
 function proxy(req, res, body) {
   const target = new URL(req.url, PROXY);
   const headers = Object.assign({}, req.headers, { host: target.host });
@@ -168,6 +181,8 @@ function start(port) {
   const isApi = u.pathname.startsWith('/api/') || u.pathname.startsWith('/renders/');
   if (isApi && PROXY) return proxy(req, res, body);
   if (isApi || u.pathname.startsWith('/mock/')) { const handled = await mock(req, res, u, body); if (handled !== null) return; return send(res, 404, { error: 'not found' }); }
+  // Custom-app install: the panel fetches <url>/sssp_config.xml then the .wgt it names.
+  if (u.pathname.startsWith('/install/')) return serveDist(req, res, u.pathname.slice('/install/'.length));
   return serveStatic(req, res, u);
 }).listen(port, () => {
   if (require.main !== module) return;

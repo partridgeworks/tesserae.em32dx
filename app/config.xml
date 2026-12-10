@@ -11,6 +11,8 @@
 
   <!-- Without this the E-Paper "Custom" source refuses to install the app. -->
   <tizen:metadata key="http://samsung.com/tv/metadata/application/epaper.support" value="true"/>
+  <!-- A real 2560x1440 page so frames show 1:1 (without it the page is 1920x1080). -->
+  <tizen:metadata key="http://tizen.org/metadata/app_ui_type/base_screen_resolution" value="always"/>
 
   <!-- Partner level: webapis.epaper (sleep / scheduled wake / refresh) and systemcontrol. -->
   <tizen:privilege name="http://developer.samsung.com/privilege/systemcontrol"/>
@@ -20,10 +22,14 @@
   <tizen:privilege name="http://tizen.org/privilege/internet"/>
   <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
   <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
+  <!-- webapis.timer.setCurrentTime: the panel clock can start at 2024-01-01 and alarms use it. -->
+  <tizen:privilege name="http://developer.samsung.com/privilege/devicetimer"/>
+  <!-- tizen.alarm with our app id: the only thing that restarts the app after a cold boot from full sleep. -->
+  <tizen:privilege name="http://tizen.org/privilege/alarm"/>
 
   <access origin="*" subdomains="true"/>
   <tizen:allow-navigation>*</tizen:allow-navigation>
-  <tizen:content-security-policy>default-src 'self' $WEBAPIS $B2BAPIS; connect-src *; img-src 'self' blob: data: *; style-src 'self' 'unsafe-inline'</tizen:content-security-policy>
-  <tizen:setting screen-orientation="portrait" context-menu="disable" background-support="enable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+  <tizen:content-security-policy>default-src * 'unsafe-inline' data: blob:</tizen:content-security-policy>
+  <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="enable" encryption="disable" install-location="auto" hwkey-event="enable"/>
   <tizen:profile name="tv-samsung"/>
 </widget>

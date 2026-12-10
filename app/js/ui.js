@@ -12,7 +12,6 @@
     this.doc = doc;
     this.panel = doc.getElementById('panel');
     this.statusEl = doc.getElementById('status');
-    this.lastUrl = null;
     this.debug = !!(opts && opts.debug);
     var rot = (opts && opts.cssRotate) || 0;
     if (rot) {
@@ -27,24 +26,34 @@
     while (this.panel.firstChild) this.panel.removeChild(this.panel.firstChild);
   };
 
-  /** Resolve once the image has decoded and been laid out, plus settleMs for the e-paper refresh. */
+  /**
+   * Resolve once the image has decoded and replaced the old one, plus settleMs.
+   * Uses a data: URL: blob: URLs do not load from a packaged Tizen app's
+   * file:// origin. The decoded image goes in with one DOM change so the
+   * e-paper refreshes once.
+   */
   UI.prototype.showImage = function (bytes, env, settleMs) {
     var self = this;
-    var type = env && env.format === 'png' ? 'image/png' : (env && env.format === 'bmp' ? 'image/bmp' : 'image/png');
-    var url = URL.createObjectURL(new Blob([bytes], { type: type }));
+    var fmt = (env && env.format) || 'png';
+    var type = fmt === 'bmp' ? 'image/bmp' : (fmt === 'jpg' || fmt === 'jpeg' ? 'image/jpeg' : 'image/png');
     return new Promise(function (resolve, reject) {
-      var img = self.doc.createElement('img');
-      img.className = 'frame';
-      img.onload = function () {
-        self.clear();
-        self.panel.appendChild(img);
-        if (self.lastUrl) URL.revokeObjectURL(self.lastUrl);
-        self.lastUrl = url;
-        self.status('painted ' + (env.render_id || '') + ' ' + img.naturalWidth + 'x' + img.naturalHeight);
-        setTimeout(resolve, settleMs || 0);
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error('could not read the frame bytes')); };
+      reader.onload = function () {
+        var img = self.doc.createElement('img');
+        img.className = 'frame';
+        img.onload = function () {
+          var exact = img.naturalWidth === self.panel.clientWidth && img.naturalHeight === self.panel.clientHeight;
+          if (!exact) img.classList.add('scaled');
+          self.clear();
+          self.panel.appendChild(img);
+          self.status('painted ' + (env.render_id || '') + ' ' + img.naturalWidth + 'x' + img.naturalHeight + ' on ' + self.panel.clientWidth + 'x' + self.panel.clientHeight + (exact ? ' (1:1)' : ' (scaled)'));
+          setTimeout(resolve, settleMs || 0);
+        };
+        img.onerror = function () { reject(new Error('the frame did not decode as an image (format ' + fmt + ')')); };
+        img.src = reader.result;
       };
-      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('the frame did not decode as an image (format ' + (env && env.format) + ')')); };
-      img.src = url;
+      reader.readAsDataURL(new Blob([bytes], { type: type }));
     });
   };
 

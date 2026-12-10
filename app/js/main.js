@@ -91,6 +91,9 @@
     var seed = qs.get('server') || cfg.serverUrl;
     if (seed && !cycle.state().serverUrl) cycle.save({ serverUrl: seed.replace(/\/+$/, '') });
     if (qs.has('reset')) { store.clear(); if (seed) cycle.save({ serverUrl: seed }); }
+    // Every start is a fresh, blank page (and after a cold boot the launcher has
+    // drawn over the glass), so never trust a persisted "frame is showing".
+    cycle.save({ screen: '' });
     bindSettings();
     ui.status('platform ' + platform.name);
     var start = platform.start ? platform.start(wake) : Promise.resolve({ reason: 'launch' });

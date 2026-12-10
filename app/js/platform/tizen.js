@@ -1,170 +1,230 @@
 /*
- * Samsung EM32DX platform (Tizen 8.0 signage, "Tizen Enterprise Platform").
+ * Samsung EM32DX platform (Tizen 8.0 signage, Custom / SSSP URL Launcher app).
  *
- * Power model, via the Samsung Product E-Paper API (webapis.epaper, Since 8.0,
- * Partner privilege http://developer.samsung.com/privilege/systemcontrol):
+ * Power model, via the Samsung Product E-Paper API (webapis.epaper, Partner
+ * privilege http://developer.samsung.com/privilege/systemcontrol). Behaviour
+ * below follows what artRybka/Frame (MIT) verified on an EM32DX, firmware
+ * S-RSEDWWC-1130.7, in docs/WAKE.md and docs/EXPERIMENTS.md E16-E20:
  *
- *   wake (scheduled boot or resume) -> cycle -> setScheduleWakeupTime(now + s) -> goToSleep()
+ *  - Full sleep = setNetworkStandby("OFF") + goToSleep(). The panel's alarm
+ *    (setScheduleWakeupTime) wakes it with a COLD BOOT; the launcher then
+ *    does not start the app by itself, but a Tizen alarm (tizen.alarm.add
+ *    with our app id) does. Every start is a fresh, blank page: always draw.
+ *  - JS keeps running 20-130 s after goToSleep(); an alarm due before the
+ *    panel is really down is lost, so wake-ups are set >= 4 min ahead.
+ *  - Sleeping mid-refresh leaves a half-drawn screen and loses the alarm:
+ *    sleep no sooner than 60 s after a paint and 150 s after page load.
+ *  - cancelScheduleWakeupTime fails (UnknownError) for alarms set before the
+ *    last wake, so alarms are not cancelled; we only avoid duplicates.
+ *  - The panel clock may start at 2024-01-01 and runs ~0.76 % fast asleep:
+ *    set it from Tesserae's server_time (webapis.timer.setCurrentTime).
+ *  - Samsung's daily screen refresh (03:00) wakes the panel even from full
+ *    sleep: move it onto the planned wake (setScreenRefreshTime).
+ *  - Unplugging USB sends the panel straight to deep sleep without telling
+ *    the app: on the charger keep a spare wake-up armed.
+ *  - Battery: webapis.deviced works on 1130.7 (despite "Since 10.0");
+ *    tizen.systeminfo BATTERY fails. screenRefreshNow() throws: a DOM change
+ *    is what triggers the e-paper refresh.
  *
- * Every epaper call is wrapped: without Partner signing they throw
- * SecurityError / NotSupportedError. We then fall back, in order, to:
- *   1. leave sleep to the panel's own Auto Sleep setting (set in the E-Paper app)
- *      and still record what we wanted, and
- *   2. a JS timer, so the dashboard keeps updating while the panel is awake.
- * Every degradation is reported (status page in debug, /log to Tesserae) so the
- * on-device test tells us exactly which calls work.
- *
- * Unverified until the device is here: whether the app keeps running across
- * goToSleep() (resume) or is relaunched on the scheduled boot. Both are handled:
- * start() checks isScheduledPlayBootReason() and we also listen for visibility
- * changes and the Tizen 'appcontrol'/resume events.
+ * Every privileged call is wrapped; failures are collected in `notes` and
+ * forwarded so the first on-device run shows what the signing level allows.
  */
 (function (root) {
   'use strict';
-  var WAKE_IDS_KEY = 'tesserae.em32dx.wakeIds';
+  var K = { alarms: 'tesserae.em32dx.panelAlarms', clockSetAt: 'tesserae.em32dx.clockSetAt', spareUntil: 'tesserae.em32dx.spareUntil' };
 
-  function tryCall(label, fn, report) {
-    try {
-      return { ok: true, value: fn() };
-    } catch (e) {
-      var msg = label + ' failed: ' + (e && (e.name + ' ' + (e.message || '')) || e);
-      if (report) report(msg);
-      return { ok: false, error: msg };
-    }
+  function call(fn) {
+    try { return { ok: true, value: fn() }; } catch (e) { return { ok: false, error: (e && (e.name + ': ' + (e.message || ''))) || String(e) }; }
   }
 
-  function epaper() { return root.webapis && root.webapis.epaper; }
-
-  function wakeupTimeFromDate(d) {
-    // WakeupTime is device-local wall-clock time; month is 1-12 per the API doc (verify on device).
+  function fields(d) {
+    // Device-local wall-clock time, month 1-12 (verified by Frame).
     return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate(), hour: d.getHours(), minute: d.getMinutes(), second: d.getSeconds() };
   }
 
   function tizenPlatform(ui, cfg) {
-    var notes = [];          // capability findings, surfaced once in diagnostics
-    function note(msg) { notes.push(msg); ui.status(msg); }
+    cfg = cfg || {};
+    var w = root.webapis || {};
+    var ep = w.epaper || null;
+    var tz = root.tizen || null;
+    var ls = root.localStorage;
+    var now = cfg._now || function () { return Date.now(); };
+    var setT = cfg._setTimeout || root.setTimeout.bind(root);
+    var clearT = cfg._clearTimeout || root.clearTimeout.bind(root);
+
+    var SETTLE_MS = (cfg.paintSettleS || 60) * 1000;
+    var START_SETTLE_MS = (cfg.startSettleS || 150) * 1000;
+    var MIN_AHEAD_S = cfg.minDeepSleepS || 300;     // below this, poll awake instead of a full sleep
+    var LAUNCH_AFTER_S = 30;                          // Tizen alarm after the panel alarm (launcher is up ~45-60 s after it)
+    var MAX_WAKE_S = 604800;
+    var SPARE_S = cfg.spareWakeS || 1800;
+    var drift = cfg.clockDriftPct === undefined ? 0.76 : cfg.clockDriftPct;
+
+    var loadedAt = now();
+    var paintedAt = 0;
     var timer = null;
-    var wakeLeadS = (cfg && cfg.wakeLeadS) || 20;
-    var maxWakeS = 604800; // setScheduleWakeupTime accepts up to one week ahead
+    var notes = [];
+    function note(what, r) {
+      if (r && !r.ok) { notes.push(what + ': ' + r.error); ui.status(what + ' failed: ' + r.error); }
+      return r;
+    }
+    function getJSON(k, d) { try { var v = JSON.parse(ls.getItem(k)); return v === null ? d : v; } catch (e) { return d; } }
+    function setJSON(k, v) { ls.setItem(k, JSON.stringify(v)); }
+
+    function appId() {
+      var r = call(function () { return tz.application.getCurrentApplication().appInfo.id; });
+      return r.ok ? r.value : null;
+    }
+
+    function charging() {
+      var src = w.deviced ? call(function () { return w.deviced.getBatteryPowerSource(); }) : { ok: false };
+      return src.ok && src.value ? src.value !== 'NO_CHARGER' : null;
+    }
+
+    /** Panel alarm + Tizen launch alarm for one wake, de-duplicated (alarms can't be cancelled). */
+    function arm(atMs) {
+      var out = {};
+      var at = new Date(atMs);
+      var key = Math.round(atMs / 60000); // one per minute is enough
+      var have = getJSON(K.alarms, []).filter(function (m) { return m * 60000 > now(); });
+      if (have.indexOf(key) < 0) {
+        out.panel = note('epaper.setScheduleWakeupTime', call(function () { return ep.setScheduleWakeupTime(fields(at)); }));
+        if (out.panel.ok) have.push(key);
+      } else {
+        out.panel = { ok: true, value: 'already set' };
+      }
+      setJSON(K.alarms, have);
+      if (tz && tz.alarm && tz.AlarmAbsolute) {
+        var id = appId();
+        if (id) {
+          call(function () { tz.alarm.removeAll(); });
+          out.launch = note('tizen.alarm.add', call(function () { return tz.alarm.add(new tz.AlarmAbsolute(new Date(atMs + LAUNCH_AFTER_S * 1000)), id); }));
+        }
+      } else {
+        out.launch = note('tizen.alarm', { ok: false, error: 'not available' });
+      }
+      return out;
+    }
+
+    /** Correct the panel clock from Tesserae's clock (UTC seconds), at most hourly unless it is far off. */
+    function setClock(serverTime) {
+      if (!(serverTime > 0) || !w.timer || !w.timer.setCurrentTime) return null;
+      var off = now() / 1000 - serverTime;
+      var lastSet = Number(ls.getItem(K.clockSetAt) || 0);
+      if (Math.abs(off) < 20 || (Math.abs(off) < 300 && now() - lastSet < 3600 * 1000)) return null;
+      var r = note('timer.setCurrentTime', call(function () { return w.timer.setCurrentTime(fields(new Date(serverTime * 1000))); }));
+      if (r.ok) {
+        ls.setItem(K.clockSetAt, String(now()));
+        setJSON(K.alarms, []); // alarms set by the old clock are meaningless now
+      }
+      ui.status('clock was ' + Math.round(off) + ' s off; set ' + (r.ok ? 'ok' : 'failed'));
+      return r;
+    }
 
     var p = {
       name: 'tizen-epaper',
-      storage: root.localStorage,
+      storage: ls,
       notes: notes,
 
       start: function (wake) {
-        // Re-run a cycle whenever we come back to the foreground (resume from sleep).
-        document.addEventListener('visibilitychange', function () {
-          if (!document.hidden) wake({ reason: 'resume' });
-        });
-        // Remote/keypad keys need registering on Tizen.
-        tryCall('tvinputdevice.registerKey', function () {
-          if (root.tizen && tizen.tvinputdevice) ['ColorF0Red', 'ColorF1Green', 'Info'].forEach(function (k) { try { tizen.tvinputdevice.registerKey(k); } catch (e) { /* key absent */ } });
-        });
-        var ep = epaper();
-        if (ep) {
-          var v = tryCall('epaper.getVersion', function () { return ep.getVersion(); }, note);
-          if (v.ok) ui.status('epaper API ' + v.value);
-          var r = tryCall('epaper.isScheduledPlayBootReason', function () { return ep.isScheduledPlayBootReason(); }, note);
-          return Promise.resolve({ reason: r.ok && r.value ? 'scheduled-boot' : 'launch' });
-        }
-        note('webapis.epaper not present (simulator or missing $WEBAPIS script)');
-        return Promise.resolve({ reason: 'launch' });
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) wake({ reason: 'resume' }); });
+        if (tz && tz.tvinputdevice) ['ColorF0Red', 'ColorF1Green', 'Info'].forEach(function (k) { call(function () { tz.tvinputdevice.registerKey(k); }); });
+        if (!ep) { note('webapis.epaper', { ok: false, error: 'not present' }); return Promise.resolve({ reason: 'launch', fresh: true }); }
+        var v = call(function () { return ep.getVersion(); });
+        ui.status('epaper API ' + (v.ok ? v.value : v.error));
+        // Back from a full sleep: standby stays OFF. We never need Wake-on-LAN, so leave it.
+        var boot = call(function () { return ep.isScheduledPlayBootReason(); }); // a number, "sticky": informational only
+        return Promise.resolve({ reason: boot.ok && Number(boot.value) ? 'scheduled-boot' : 'launch', fresh: true });
       },
 
       identity: function () {
-        var mac = '';
-        var w = root.webapis;
-        var r = tryCall('network.getMac', function () { return w.network.getMac(); });
-        if (r.ok && r.value) mac = r.value;
-        if (!mac) {
-          // Tizen systeminfo fallback (WIFI_NETWORK has no MAC; ETHERNET_NETWORK does on some builds).
-          note('no MAC from webapis.network; pairing needs a real MAC');
-        }
-        mac = String(mac).toUpperCase().replace(/-/g, ':');
-        var model = '', fw = '';
-        var m = tryCall('productinfo.getRealModel', function () { return w.productinfo.getRealModel(); });
-        if (m.ok) model = m.value;
-        var f = tryCall('productinfo.getFirmware', function () { return w.productinfo.getFirmware(); });
-        if (f.ok) fw = f.value;
-        return Promise.resolve({ mac: mac, model: model || 'Samsung EM32DX', firmware: fw });
+        var mac = call(function () { return w.network.getMac(); });
+        var model = call(function () { return w.productinfo.getRealModel(); });
+        var fw = call(function () { return w.productinfo.getFirmware(); });
+        if (!mac.ok || !mac.value) note('network.getMac', mac.ok ? { ok: false, error: 'empty' } : mac);
+        return Promise.resolve({
+          mac: String(mac.value || '').toUpperCase().replace(/-/g, ':'),
+          model: (model.ok && model.value) || 'Samsung EM32DX',
+          firmware: (fw.ok && fw.value) || ''
+        });
       },
 
       telemetry: function () {
         var out = {};
-        var w = root.webapis;
-        var ip = tryCall('network.getIp', function () { return w.network.getIp(); });
+        var ip = call(function () { return w.network.getIp(); });
         if (ip.ok && ip.value) out.ip = ip.value;
-        // Signal strength is a 0..5ish level on Samsung; map to a rough dBm so Tesserae's bars make sense.
-        var lvl = tryCall('network.getWiFiSignalStrengthLevel', function () { return w.network.getWiFiSignalStrengthLevel(); });
-        if (lvl.ok && typeof lvl.value === 'number') out.rssi = -100 + Math.min(5, Math.max(0, lvl.value)) * 10;
-        // Battery: Tizen 10 has webapis.deviced; Tizen 8 may expose tizen.systeminfo BATTERY.
-        var dc = tryCall('deviced.getBatteryCapacity', function () { return w.deviced.getBatteryCapacity(); });
-        if (dc.ok && typeof dc.value === 'number') out.battery_pct = dc.value;
-        if (out.battery_pct !== undefined || !(root.tizen && tizen.systeminfo)) return Promise.resolve(out);
-        return new Promise(function (resolve) {
-          var done = false;
-          var finish = function () { if (!done) { done = true; resolve(out); } };
-          try {
-            if (!tizen.systeminfo.getCapability('http://tizen.org/feature/battery')) return finish();
-            tizen.systeminfo.getPropertyValue('BATTERY', function (b) {
-              out.battery_pct = Math.round(b.level * 100);
-              out.charging = !!b.isCharging;
-              finish();
-            }, finish);
-            setTimeout(finish, 3000);
-          } catch (e) { finish(); }
-        });
+        var lvl = call(function () { return w.network.getWiFiSignalStrengthLevel(); });
+        if (lvl.ok && typeof lvl.value === 'number') out.rssi = -100 + Math.min(5, Math.max(0, lvl.value)) * 10; // rough bars -> dBm
+        if (w.deviced) {
+          var cap = note('deviced.getBatteryCapacity', call(function () { return w.deviced.getBatteryCapacity(); }));
+          if (cap.ok && cap.value !== null && cap.value !== undefined) out.battery_pct = Number(cap.value);
+          var ch = charging();
+          if (ch !== null) out.charging = ch;
+        }
+        return Promise.resolve(out);
       },
 
-      onExternalPower: function () {
-        return p.telemetry().then(function (t) { return !!t.charging; });
-      },
+      onExternalPower: function () { return Promise.resolve(charging() === true); },
 
       showFrame: function (bytes, env) {
-        return ui.showImage(bytes, env, 300).then(function () {
-          // Ask the panel to commit the new content now rather than on its own schedule.
-          var ep = epaper();
-          if (ep && cfg.refreshAfterPaint !== false) tryCall('epaper.screenRefreshNow', function () { ep.screenRefreshNow(); }, note);
-          // Give the Spectra 6 update time to finish before anything powers down.
-          return new Promise(function (r) { setTimeout(r, (cfg.paintSettleS || 35) * 1000); });
-        });
+        return ui.showImage(bytes, env, 0).then(function () { paintedAt = now(); });
       },
 
       showPage: function (page) {
-        return ui.showPage(page).then(function () {
-          var ep = epaper();
-          if (ep) tryCall('epaper.screenRefreshNow', function () { ep.screenRefreshNow(); }, note);
-          return new Promise(function (r) { setTimeout(r, (cfg.paintSettleS || 35) * 1000); });
-        });
+        return ui.showPage(page).then(function () { paintedAt = now(); });
       },
 
+      /** plan: {sleepS, reason, stayAwake, serverTime?} */
       sleep: function (plan, wake) {
-        if (timer) { clearTimeout(timer); timer = null; }
-        var ep = epaper();
-        var seconds = Math.max(1, Math.min(maxWakeS, plan.sleepS - (plan.stayAwake ? 0 : wakeLeadS)));
-        // Always keep a JS timer as the fallback: if deep sleep works it never fires
-        // before the scheduled boot; if it doesn't, the dashboard still updates.
-        timer = setTimeout(function () { wake({ reason: plan.stayAwake ? 'poll' : 'timer-fallback' }); }, seconds * 1000);
-        if (plan.stayAwake || !ep) {
-          ui.status('awake ' + seconds + ' s (' + plan.reason + ')');
-          return Promise.resolve();
+        if (timer) { clearT(timer); timer = null; }
+        if (ep) setClock(plan.serverTime);
+        var mains = charging() === true;
+        var awake = plan.stayAwake || !ep || plan.sleepS < MIN_AHEAD_S;
+        if (awake) {
+          // Polling awake (pairing, always-on, short interval). On the charger keep a
+          // spare wake-up armed: unplugging sends the panel to deep sleep silently.
+          if (ep && mains && getJSON(K.spareUntil, 0) < now() + 60000) {
+            var spareAt = now() + SPARE_S * 1000;
+            var r = arm(spareAt);
+            if (r.panel && r.panel.ok) setJSON(K.spareUntil, spareAt);
+          }
+          ui.status('awake ' + plan.sleepS + ' s (' + plan.reason + ')');
+          timer = setT(function () { wake({ reason: 'poll' }); }, Math.max(5, plan.sleepS) * 1000);
+          return Promise.resolve({ mode: 'awake' });
         }
-        // Clear wake-ups we scheduled earlier so they don't pile up.
-        var old = [];
-        try { old = JSON.parse(root.localStorage.getItem(WAKE_IDS_KEY) || '[]'); } catch (e) { old = []; }
-        old.forEach(function (id) { tryCall('epaper.cancelScheduleWakeupTime', function () { ep.cancelScheduleWakeupTime(id); }); });
-        var at = new Date(Date.now() + seconds * 1000);
-        var set = tryCall('epaper.setScheduleWakeupTime', function () { return ep.setScheduleWakeupTime(wakeupTimeFromDate(at)); }, note);
-        if (!set.ok) {
-          ui.status('cannot schedule wake-up; staying on JS timer (' + seconds + ' s)');
-          return Promise.resolve();
+        // Full sleep. Wait for any e-paper refresh to finish first.
+        var settle = Math.max(paintedAt + SETTLE_MS, loadedAt + START_SETTLE_MS) - now();
+        if (settle > 0) {
+          ui.status('waiting ' + Math.round(settle / 1000) + ' s for the panel to settle before sleeping');
+          var planned = now();
+          timer = setT(function () {
+            var left = plan.sleepS - Math.round((now() - planned) / 1000);
+            p.sleep({ sleepS: left, reason: plan.reason, stayAwake: false, serverTime: plan.serverTime && plan.serverTime + (now() - planned) / 1000 }, wake);
+          }, settle);
+          return Promise.resolve({ mode: 'settling', ms: settle });
         }
-        root.localStorage.setItem(WAKE_IDS_KEY, JSON.stringify([set.value]));
-        ui.status('wake-up ' + set.value + ' at ' + at.toISOString() + '; sleeping');
-        var slept = tryCall('epaper.goToSleep', function () { ep.goToSleep(); }, note);
-        if (!slept.ok) ui.status('goToSleep refused; relying on the panel Auto Sleep setting');
-        return Promise.resolve();
+        var sleepS = Math.min(MAX_WAKE_S, plan.sleepS);
+        // The panel clock runs fast while asleep: aim later so it rings on time.
+        var aimS = Math.min(MAX_WAKE_S, Math.round(sleepS * (1 + drift / 100)));
+        var wakeAt = now() + aimS * 1000;
+        var r2 = arm(wakeAt);
+        if (!r2.panel.ok) {
+          ui.status('cannot schedule a wake-up; staying awake on a JS timer');
+          timer = setT(function () { wake({ reason: 'timer-fallback' }); }, sleepS * 1000);
+          return Promise.resolve({ mode: 'awake-fallback' });
+        }
+        var hm = new Date(wakeAt);
+        call(function () { ep.setScreenRefreshTime({ hour: hm.getHours(), minute: hm.getMinutes() }); });
+        var sb = call(function () { return ep.getNetworkStandby(); });
+        if (!sb.ok || sb.value !== 'OFF') note('epaper.setNetworkStandby', call(function () { ep.setNetworkStandby('OFF'); }));
+        // If a wake finds the app not started, the panel should not idle long.
+        call(function () { ep.setAutoSleepTime('5MIN'); });
+        setJSON(K.spareUntil, 0);
+        ui.status('sleeping; wake-up at ' + hm.toISOString());
+        // Safety net if the panel stays up (refused sleep): try again later.
+        timer = setT(function () { wake({ reason: 'still-up' }); }, Math.max(240, Math.min(sleepS, 3600)) * 1000);
+        var s = note('epaper.goToSleep', call(function () { ep.goToSleep(); }));
+        return Promise.resolve({ mode: s.ok ? 'sleep' : 'sleep-refused', wakeAt: wakeAt });
       }
     };
     return p;
@@ -172,5 +232,4 @@
 
   root.TesseraePlatforms = root.TesseraePlatforms || {};
   root.TesseraePlatforms.tizen = tizenPlatform;
-  root.TesseraePlatforms._tizenInternal = { wakeupTimeFromDate: wakeupTimeFromDate };
 })(this);

@@ -27,9 +27,9 @@
     deviceId: 'em32dx',
     name: 'Samsung EM32DX',
     fwVersion: '0.1.0',
-    panelW: 1440,            // framebuffer as the app sees it (portrait mount)
-    panelH: 2560,
-    rotation: 0,
+    panelW: 2560,            // native framebuffer: the Tizen page is 2560x1440 landscape
+    panelH: 1440,
+    rotation: 90,             // portrait mount; Tesserae rotates server-side. 90 vs 270: check with the test pattern
     gamut: 'spectra_6',
     sleepMinS: 60,
     sleepMaxS: 7 * 24 * 3600,
@@ -254,7 +254,7 @@
       }
       return paint.then(function () {
         self.save({ backoffStage: 0, lastOkAt: self.now(), lastConfig: status.config || null });
-        return { sleepS: self.plannedSleep(status), reason: 'refresh (' + frameRes.status + ')', stayAwake: !!(status.config && status.config.always_on && tele.charging) };
+        return { sleepS: self.plannedSleep(status), reason: 'refresh (' + frameRes.status + ')', stayAwake: !!(status.config && status.config.always_on && tele.charging), serverTime: status.server_time };
       });
     }).catch(function (err) {
       if (TC.isAuthError(err)) {

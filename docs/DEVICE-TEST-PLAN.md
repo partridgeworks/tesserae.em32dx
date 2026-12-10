@@ -15,14 +15,17 @@ rough.
 
 - [ ] Developer Mode ON in the app with the Mac's IP, restart the panel.
 - [ ] `sdb connect <ip>:26101`, `sdb shell 0 getduid` → DUID.
-- [ ] Certificate Manager: Samsung → TV → profile `em32dx`, distributor at
-      **Partner** level with the DUID. Record whether Partner was offered.
+- [x] Partner offered on Carl's ordinary Samsung account (2026-12-10, at the
+      distributor step; not yet issued, that happens at Finish with a DUID).
+- [ ] Certificate Manager: + → Samsung → TV → profile `PartridgeWorks`, use
+      the existing author certificate `~/SamsungCertificate/PartridgeWorks/author.p12`,
+      distributor **Partner** + the DUID → Finish. Record whether it is issued.
 
 ## 2. First install with the debug loader (30 min)
 
 - [ ] `app/config.json`: `{ "fwVersion": "0.1.0", "debug": true, "codeBase": "http://192.168.1.153:8790/", "serverUrl": "http://192.168.1.153:8790" }`
       (mock server first).
-- [ ] `tools/package.sh em32dx`, `node tools/dev-server.js`.
+- [ ] `tools/package.sh PartridgeWorks`, `node tools/dev-server.js`.
 - [ ] Install via sdb, run, open the Web Inspector. Check in the console:
   - [ ] `webapis.epaper.getVersion()`  (expect "1.0")
   - [ ] `webapis.network.getMac()`, `getIp()`

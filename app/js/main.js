@@ -29,6 +29,7 @@
       running = false;
       if (pending) { var t = pending; pending = null; return wake(t); }
       if (plan.reason === 'unconfigured') { openSettings(); return; }
+      forwardNotes();
       return platform.sleep(plan, wake);
     }, function (err) {
       // runWake never rejects by design; this is a last-ditch guard.
@@ -36,6 +37,18 @@
       ui.status('unexpected: ' + (err && err.message));
       return platform.sleep({ sleepS: 300, reason: 'unexpected error', stayAwake: false }, wake);
     });
+  }
+
+  // Send platform findings (privileged calls that failed) to Tesserae's Events page once each.
+  var sentNotes = 0;
+  function forwardNotes() {
+    var notes = platform.notes || [];
+    var st = cycle.state();
+    if (!st.token || sentNotes >= notes.length) return;
+    var batch = notes.slice(sentNotes);
+    sentNotes = notes.length;
+    var session = { base: st.serverUrl, deviceId: st.deviceId, token: st.token };
+    cycle.client.log(session, 'warn', '[' + platform.name + '] ' + batch.join(' | ')).catch(function () {});
   }
 
   // ---- settings overlay ------------------------------------------------

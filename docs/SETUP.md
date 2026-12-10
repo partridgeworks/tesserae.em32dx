@@ -140,7 +140,7 @@ packaging. At every start the app then loads its JavaScript from the dev server
 for the build you leave on the wall: whoever serves that URL runs code with the
 app's Partner privileges.
 
-## 7. Server side: install the device kind on server
+## 7. Server side: install the device kind on server (done 2026-12-10)
 
 ```
 scp server/hardware/samsung/em32dx.json server:/home/user/tesserae/hardware/samsung/em32dx.json

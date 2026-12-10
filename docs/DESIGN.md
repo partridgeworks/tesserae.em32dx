@@ -48,6 +48,25 @@ alarm (panel) ──cold boot──> launcher ──tizen.alarm──> app start
         goToSleep()
 ```
 
+## Battery budget (target: 2-3 updates a day, a month per charge)
+
+Measured by others on this panel; ours to confirm (DEVICE-TEST-PLAN step 6):
+
+| | per day |
+|---|---|
+| Full sleep, Wi-Fi off (Frame, 18-19 Nov 2026) | ~1 % |
+| Each wake of this app: cold boot, launcher screen, page load, >=150 s settle, repaint (Frame: "a day with one change ~2 %") | ~1 % per wake |
+| 2 wakes/day | ~3 % → ~33 days |
+| 3 wakes/day | ~4 % → ~25 days |
+
+Every wake costs about the same whether or not the dashboard changed (a 304
+still cold-boots and repaints), so **wakes, not changes, are the budget**. In
+Tesserae set the device's sleep interval to 8-12 h, or schedule the 2-3 wakes
+with the dashboard's change times, and avoid widgets that shorten `next_poll_s`.
+For comparison, the SwitchBot + MDC route (no app) reported ~1.2 %/day at two
+changes a day (r/eink, 4upsick): cheaper per wake, the fallback if ours
+measures worse.
+
 ## Code layout
 
 | File | Role | Tested by |

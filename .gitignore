@@ -1,0 +1,27 @@
+# Build output
+/build/
+/dist/
+*.wgt
+
+# Tizen Studio / signing material: never commit certificates or profiles
+*.p12
+*.pfx
+author.xml
+signature*.xml
+.sign/
+profiles.xml
+.certificates/
+
+# Local config with server URL / secrets
+config.local.json
+.env
+
+# Tooling
+node_modules/
+coverage/
+*.log
+.DS_Store
+.idea/
+.vscode/
+__pycache__/
+*.pyc

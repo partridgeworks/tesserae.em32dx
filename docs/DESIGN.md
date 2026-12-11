@@ -8,7 +8,7 @@ Written 2026-12-10, the day before the panel arrived. Everything marked
 | | |
 |---|---|
 | Model | Samsung EM32DX, LH32EMDIBGBXEN (not the EM32DX-A, LH32EMDIAGBXEN) |
-| Panel | 31.5" E Ink Spectra 6, 2560×1440 native landscape; portrait mount = 1440×2560 (battery cover at the top) |
+| Panel | 31.5" E Ink Spectra 6, 2560×1440 native landscape; portrait mount = 1440×2560, native top edge on the right as it hangs (rotation 270). Panel orientation setting must be Landscape |
 | SoC / OS | ARM Cortex-A55, 1 GB / 8 GB, **Tizen 8.0** (2024 signage, model group `24SIGNAGE_BASIC`, lineup EMDX/EMDXA/EMDX_13) |
 | Web engine | Chromium M108 (Samsung's table for Tizen 8.0 signage) |
 | Firmware seen in the wild | S-RSEDWWC 1050.1, 1090.4, 1100.0, 1120.1, **1130.7** (current, July 2026) |
@@ -113,8 +113,9 @@ dithering looks better: full RGB, the panel dithers.
 
 ## Open questions for the device (see [DEVICE-TEST-PLAN.md](DEVICE-TEST-PLAN.md))
 
-1. Partner certificate on an ordinary account, today (Frame did it in Oct 2026).
-2. Rotation 90 vs 270 for the way the panel hangs.
+1. ~~Partner certificate on an ordinary account~~ Issued 2026-12-11 (VD DEVELOPER Partner CA Class); app installs and `webapis.epaper` 1.0 is present on firmware 1061.0.
+   `webapis.deviced` (battery) is **absent** on 1061.0: battery telemetry needs another source or a firmware update.
+2. ~~Rotation 90 vs 270~~ 270, confirmed 2026-12-11.
 3. `getMac()` returns the Wi-Fi MAC Tesserae should key on.
 4. Does `tizen.alarm` relaunch the app reliably for us at every wake.
 5. Real battery cost per wake at our cadence; `refresh_floor_s` 300 is a guess.

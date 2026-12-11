@@ -65,7 +65,7 @@ network first.
    `S-RSEDWWC_1130.7` on the LH32EMDIBGBXEN support page), since that's what Frame
    tested.
 2. Turn on **Developer Mode**: in the E-Paper app select the panel, set
-   Developer Mode **ON**, enter your Mac's IP (192.168.1.140), and **restart the
+   Developer Mode **ON**, enter your Mac's IP (192.168.1.139), and **restart the
    panel** (Samsung's setup guide). Hidden extra menu if needed: tap the
    "Devices" icon 10 times.
 3. From the Mac:
@@ -103,14 +103,14 @@ the server-push fallback in [DESIGN.md](DESIGN.md#fallback).
 
 ```
 tools/package.sh PartridgeWorks           # signs with profile "PartridgeWorks", writes dist/TessEM32dx.wgt and dist/sssp_config.xml
-node tools/dev-server.js           # serves them at http://192.168.1.140:8790/install/
+node tools/dev-server.js           # serves them at http://192.168.1.139:8790/install/
 ```
 
 Two ways onto the panel:
 
 - **Custom app URL (the production path; no Developer Mode needed):** in the
   E-Paper app set Content source → **Custom**, Custom app URL =
-  `http://192.168.1.140:8790/install`, Time Out 300 s, then Install / restart the
+  `http://192.168.1.139:8790/install`, Time Out 300 s, then Install / restart the
   panel. The launcher fetches `<url>/sssp_config.xml`, then
   `<url>/TessEM32dx.wgt`. The dev server logs each fetch.
   Gotchas the launcher enforces: a `<size>` that matches the .wgt byte for byte,
@@ -133,7 +133,7 @@ names this DUID at the right level.
 
 ## 6. Iterating without re-signing
 
-Put `"codeBase": "http://192.168.1.140:8790/"` in `app/config.json` before
+Put `"codeBase": "http://192.168.1.139:8790/"` in `app/config.json` before
 packaging. At every start the app then loads its JavaScript from the dev server
 (falls back to the bundled copy if the Mac isn't reachable), so changes to
 `app/js/*` only need a restart of the app, not a new package. Remove `codeBase`

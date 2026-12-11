@@ -23,7 +23,7 @@ rough.
 
 ## 2. First install with the debug loader (30 min)
 
-- [ ] `app/config.json`: `{ "fwVersion": "0.1.0", "debug": true, "codeBase": "http://192.168.1.153:8790/", "serverUrl": "http://192.168.1.153:8790" }`
+- [ ] `app/config.json`: `{ "fwVersion": "0.1.0", "debug": true, "codeBase": "http://192.168.1.140:8790/", "serverUrl": "http://192.168.1.140:8790" }`
       (mock server first).
 - [ ] `tools/package.sh PartridgeWorks`, `node tools/dev-server.js`.
 - [ ] Install via sdb, run, open the Web Inspector. Check in the console:

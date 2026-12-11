@@ -60,6 +60,14 @@
     var SPARE_S = cfg.spareWakeS || 1800;
     var drift = cfg.clockDriftPct === undefined ? 0.76 : cfg.clockDriftPct;
 
+    // Firmware 1061.0 has no webapis.deviced; Chromium's Battery Status API is
+    // the fallback there. Its BatteryManager is live, so fetch it once.
+    var nav = root.navigator;
+    var batt = null;
+    var battReady = (!w.deviced && nav && typeof nav.getBattery === 'function')
+      ? nav.getBattery().then(function (b) { batt = b; }, function () {})
+      : Promise.resolve();
+
     var loadedAt = now();
     var paintedAt = 0;
     var timer = null;
@@ -77,7 +85,8 @@
     }
 
     function charging() {
-      var src = w.deviced ? call(function () { return w.deviced.getBatteryPowerSource(); }) : { ok: false };
+      if (!w.deviced) return batt ? !!batt.charging : null;
+      var src = call(function () { return w.deviced.getBatteryPowerSource(); });
       return src.ok && src.value ? src.value !== 'NO_CHARGER' : null;
     }
 
@@ -161,10 +170,16 @@
           var ch = charging();
           if (ch !== null) out.charging = ch;
         }
-        return Promise.resolve(out);
+        return battReady.then(function () {
+          if (!w.deviced && batt) {
+            out.battery_pct = Math.round(batt.level * 100);
+            out.charging = !!batt.charging;
+          }
+          return out;
+        });
       },
 
-      onExternalPower: function () { return Promise.resolve(charging() === true); },
+      onExternalPower: function () { return battReady.then(function () { return charging() === true; }); },
 
       showFrame: function (bytes, env) {
         return ui.showImage(bytes, env, 0).then(function () { paintedAt = now(); });

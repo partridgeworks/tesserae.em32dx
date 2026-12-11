@@ -36,13 +36,20 @@ rough.
 
 ## 3. Orientation (10 min)
 
-- [ ] `curl -X POST http://localhost:8790/mock/register` and let it paint the
+- [x] In the Samsung E-Paper app set the panel's own orientation to
+      **Landscape**. Set to Portrait, the panel letterboxes the app's 2560×1440
+      page into a portrait frame (black bands top and bottom).
+- [x] `curl -X POST http://localhost:8790/mock/register` and let it paint the
       2560×1440 test pattern. Hang/hold the panel as it will be mounted. Which
       edge does the **triangle apex** point to? Colour bars sit along the native
       top. With portrait mount:
-      apex pointing to the physical **right** → rotation 90 (default);
-      **left** → 270. Set `rotation` in `app/config.json`.
-- [ ] Is the black border visible on all four sides (no overscan/crop)?
+      apex pointing to the physical **right** → rotation **270** (default;
+      confirmed 2026-12-11); **left** → 90. Set `rotation` in `app/config.json`.
+      CSS `rotate(90deg)` is clockwise, so rotation 90 puts the page's top on
+      the native right edge; Tesserae does the same for frames (270 = flip +
+      clockwise turn).
+- [x] Is the black border visible on all four sides (no overscan/crop)? Yes;
+      six bars clean, no dither.
 
 ## 4. Real Tesserae (20 min)
 

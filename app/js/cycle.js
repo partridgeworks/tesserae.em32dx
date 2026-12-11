@@ -29,7 +29,7 @@
     fwVersion: '0.1.0',
     panelW: 2560,            // native framebuffer: the Tizen page is 2560x1440 landscape
     panelH: 1440,
-    rotation: 90,             // portrait mount; Tesserae rotates server-side. 90 vs 270: check with the test pattern
+    rotation: 270,            // portrait mount, panel turned 90° anticlockwise from its desk position (confirmed on the panel 2026-12-11); Tesserae turns the frame server-side
     gamut: 'spectra_6',
     sleepMinS: 60,
     sleepMaxS: 7 * 24 * 3600,

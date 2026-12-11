@@ -41,7 +41,7 @@
           if (!exact) img.classList.add('scaled');
           self.clear();
           self.panel.appendChild(img);
-          self.status('painted ' + (env.render_id || '') + ' ' + img.naturalWidth + 'x' + img.naturalHeight + ' on ' + self.panel.clientWidth + 'x' + self.panel.clientHeight + (exact ? ' (1:1)' : ' (scaled)'));
+          self.status('painted ' + (env.render_id || '') + ' ' + img.naturalWidth + 'x' + img.naturalHeight + ' on ' + self.panel.clientWidth + 'x' + self.panel.clientHeight + (exact ? ' (1:1)' : ' (scaled)'), true);
           setTimeout(resolve, settleMs || 0);
         };
         img.onerror = function () { reject(new Error('the frame did not decode as an image (format ' + fmt + ')')); };
@@ -67,13 +67,19 @@
     foot.textContent = 'Tesserae for Samsung EM32DX';
     box.appendChild(foot);
     this.panel.appendChild(box);
-    this.status('page ' + page.kind);
+    this.status('page ' + page.kind, true);
     return new Promise(function (r) { setTimeout(r, 50); });
   };
 
-  UI.prototype.status = function (msg) {
+  /**
+   * Log a status line. The debug bar on the panel changes only with a paint
+   * (onPaint true, same task as the DOM swap): any other DOM change makes the
+   * e-paper run a full refresh, and a bar ticking every poll would flash the
+   * panel every 30 s. Between paints, read the console.
+   */
+  UI.prototype.status = function (msg, onPaint) {
     if (typeof console !== 'undefined') console.log('[tesserae] ' + msg);
-    if (this.debug && this.statusEl) this.statusEl.textContent = new Date().toISOString().slice(11, 19) + ' ' + msg;
+    if (onPaint && this.debug && this.statusEl) this.statusEl.textContent = new Date().toISOString().slice(11, 19) + ' ' + msg;
   };
 
   root.TesseraeUI = UI;

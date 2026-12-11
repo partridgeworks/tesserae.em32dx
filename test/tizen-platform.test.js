@@ -26,12 +26,13 @@ function load(opts = {}) {
     Date: class extends Date { constructor(...a) { a.length ? super(...a) : super(clock.t); } static now() { return clock.t; } },
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => {},
     document: { addEventListener() {}, hidden: false },
+    navigator: { getBattery: async () => ({ level: 0.42, charging: opts.navCharging ?? false }) },
     localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } },
     webapis: {
       epaper: opts.noEpaper ? undefined : epaper,
       network: { getMac: () => 'aa-bb-cc-dd-ee-ff', getIp: () => '192.168.3.40', getWiFiSignalStrengthLevel: () => 4 },
       productinfo: { getRealModel: () => 'LH32EMDIBGBXEN', getFirmware: () => 'S-RSEDWWC-1130.7' },
-      deviced: { getBatteryCapacity: () => 75, getBatteryPowerSource: () => opts.source ?? 'NO_CHARGER' },
+      deviced: opts.noDeviced ? undefined : { getBatteryCapacity: () => 75, getBatteryPowerSource: () => opts.source ?? 'NO_CHARGER' },
       timer: { setCurrentTime: (f) => calls.push(['clock', f]) }
     },
     tizen: {
@@ -55,6 +56,13 @@ test('identity and telemetry use webapis.network / deviced', async () => {
   assert.equal((await p.identity()).mac, 'AA:BB:CC:DD:EE:FF');
   const t = await p.telemetry();
   assert.equal(t.battery_pct, 75); assert.equal(t.charging, true); assert.equal(t.ip, '192.168.3.40');
+});
+
+test('without webapis.deviced (firmware 1061.0) battery comes from navigator.getBattery', async () => {
+  const { p } = load({ noDeviced: true, navCharging: true });
+  const t = await p.telemetry();
+  assert.equal(t.battery_pct, 42); assert.equal(t.charging, true);
+  assert.equal(await p.onExternalPower(), true);
 });
 
 test('does not sleep until 150 s after page load, then arms both alarms and sleeps', async () => {

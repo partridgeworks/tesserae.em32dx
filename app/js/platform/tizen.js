@@ -143,6 +143,15 @@
         ui.status('epaper API ' + (v.ok ? v.value : v.error));
         // Back from a full sleep: standby stays OFF. We never need Wake-on-LAN, so leave it.
         var boot = call(function () { return ep.isScheduledPlayBootReason(); }); // a number, "sticky": informational only
+        // One line per start in Tesserae's log: what the panel's own power settings are, so a
+        // sleep nobody asked for can be traced without a debugger attached.
+        var show = function (r) { return r.ok ? JSON.stringify(r.value) : 'ERR ' + r.error; };
+        notes.push('start: bootReason=' + show(boot) +
+          ' autoSleep=' + show(call(function () { return ep.getAutoSleepTime(); })) +
+          ' networkStandby=' + show(call(function () { return ep.getNetworkStandby(); })) +
+          ' scheduledWake=' + show(call(function () { return ep.getScheduleWakeupTime(); })) +
+          ' refreshTime=' + show(call(function () { return ep.getScreenRefreshTime(); })) +
+          ' clock=' + new Date(now()).toISOString());
         return Promise.resolve({ reason: boot.ok && Number(boot.value) ? 'scheduled-boot' : 'launch', fresh: true });
       },
 

@@ -1,5 +1,12 @@
 # Device bring-up plan (for when the EM32DX arrives)
 
+> **Historical record.** This is the checklist written before the panel arrived,
+> as worked through on 11–12 December 2026. Some boxes stay unticked because the
+> plan changed on the way: the battery run was done on battery from the start,
+> and the app was installed from wyse1, not the Mac. The results, and what
+> turned out differently from this plan, are in [TECH-DETAILS.md](TECH-DETAILS.md).
+> Current setup steps are in the [README](../README.md).
+
 Order matters: each step proves something the next one depends on. Times are
 rough.
 
@@ -53,7 +60,7 @@ rough.
 
 ## 4. Real Tesserae (20 min)
 
-- [x] Install `server/hardware/samsung/em32dx.json` on wyse1 (SETUP §7; done 2026-12-10, kind loads, probe answers 403).
+- [x] Install `server/hardware/samsung/em32dx.json` on wyse1 (README setup step 6; done 2026-12-10, kind loads, probe answers 403).
 - [ ] config.json `serverUrl: "http://192.168.1.4:8765"`, restart app.
 - [ ] Register in Tesserae (Carl), bind a dashboard, press Send.
 - [ ] Frame appears 1:1, upright. Compare `circuitpython_png` vs `pi_png`

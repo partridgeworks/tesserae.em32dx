@@ -496,8 +496,8 @@ Connecting with the app doesn't appear to wake the panel's Wi-Fi or disturb the 
 ## 11. How Tesserae drives the panel
 
 - **Device kind** `samsung_em32dx` comes from `server/hardware/samsung/em32dx.json`,
-  installed on the server. Protocol `esp32_client`, renderers `circuitpython_png`
-  (default) and `pi_png`. The panel is declared as 1440×2560 portrait, with a
+  installed on the server (upstream as of dmellok/tesserae#761). Protocol `esp32_client`,
+  renderer `circuitpython_png`, `auto_select` off so it never captures other panels in relay pairing. The panel is declared as 1440×2560 portrait, with a
   native 2560×1440 buffer. Without the entry, the app pairs as
   `circuitpython_generic` and moves itself to `samsung_em32dx` once the entry exists.
 - **Pairing.** The app polls `/discover` every 30 s, for up to 10 min on battery

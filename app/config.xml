@@ -37,7 +37,7 @@
   <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
   <!-- webapis.timer.setCurrentTime: the panel clock can start at 2024-01-01 and alarms use it. -->
   <tizen:privilege name="http://developer.samsung.com/privilege/devicetimer"/>
-  <!-- tizen.alarm with our app id: the only thing that restarts the app after a cold boot from full sleep. -->
+  <!-- tizen.alarm with our app id: a backup that starts the app after a cold boot, should the launcher not. -->
   <tizen:privilege name="http://tizen.org/privilege/alarm"/>
 
   <access origin="*" subdomains="true"/>

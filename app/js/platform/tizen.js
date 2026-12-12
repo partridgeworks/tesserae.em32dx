@@ -7,9 +7,12 @@
  * S-RSEDWWC-1130.7, in docs/WAKE.md and docs/EXPERIMENTS.md E16-E20:
  *
  *  - Full sleep = setNetworkStandby("OFF") + goToSleep(). The panel's alarm
- *    (setScheduleWakeupTime) wakes it with a COLD BOOT; the launcher then
- *    does not start the app by itself, but a Tizen alarm (tizen.alarm.add
- *    with our app id) does. Every start is a fresh, blank page: always draw.
+ *    (setScheduleWakeupTime) wakes it with a COLD BOOT. With VXT Player's
+ *    metadata in config.xml the launcher starts the app at every boot (alarm
+ *    or power button); without it, only a Tizen alarm (tizen.alarm.add with
+ *    our app id) did, so that alarm stays armed as a backup. It is a no-op
+ *    when the app is already running. Every start is a fresh, blank page:
+ *    always draw. See docs/TECH-DETAILS.md section 5.4.
  *  - JS keeps running 20-130 s after goToSleep(); an alarm due before the
  *    panel is really down is lost, so wake-ups are set >= 4 min ahead.
  *  - Sleeping mid-refresh leaves a half-drawn screen and loses the alarm:

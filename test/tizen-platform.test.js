@@ -6,10 +6,11 @@ const fs = require('fs');
 const vm = require('vm');
 
 function load(opts = {}) {
-  const store = {};
+  const store = opts.store ?? {};
   const clock = { t: opts.t0 ?? Date.UTC(2026, 11, 11, 9, 0, 0) };
   const timers = [];
   const calls = [];
+  let idle = '5MIN';
   const deny = (name) => { if ((opts.deny || []).includes(name)) { const e = new Error('no privilege'); e.name = 'SecurityError'; throw e; } };
   const epaper = {
     getVersion: () => '1.0',
@@ -18,7 +19,8 @@ function load(opts = {}) {
     getNetworkStandby: () => opts.standby ?? 'ON',
     setNetworkStandby: (v) => calls.push(['standby', v]),
     setScreenRefreshTime: (v) => calls.push(['refreshTime', v]),
-    setAutoSleepTime: (v) => calls.push(['autoSleep', v]),
+    setAutoSleepTime: (v) => { calls.push(['autoSleep', v]); idle = v; },
+    getAutoSleepTime: () => idle,
     goToSleep: () => { deny('sleep'); calls.push(['sleep']); }
   };
   const ctx = {
@@ -65,19 +67,36 @@ test('without webapis.deviced (firmware 1061.0) battery comes from navigator.get
   assert.equal(await p.onExternalPower(), true);
 });
 
-test('does not sleep until 150 s after page load, then arms both alarms and sleeps', async () => {
+test('arms the wake-up at once, then sleeps only 150 s after page load', async () => {
   const { p, calls, timers, clock } = load();
+  const t0 = clock.t;
   const r = await p.sleep({ sleepS: 900, reason: 'refresh', stayAwake: false }, () => {});
   assert.equal(r.mode, 'settling'); assert.equal(r.ms, 150000);
-  assert.equal(calls.length, 0);
-  clock.t += 150000;
-  await timers[0].fn();
-  assert.deepEqual(names(calls), ['set', 'tzRemoveAll', 'tzAlarm', 'refreshTime', 'standby', 'autoSleep', 'sleep']);
+  // Armed before the settle wait: the panel's idle timer may switch it off meanwhile.
+  assert.deepEqual(names(calls), ['set', 'tzRemoveAll', 'tzAlarm', 'refreshTime']);
   const set = calls[0][1];
   const at = new Date(set.year, set.month - 1, set.day, set.hour, set.minute, set.second).getTime();
-  assert.equal(at, clock.t + 750 * 1000); // 900 s minus the 150 s spent settling
+  assert.equal(at, t0 + 900 * 1000);
+  assert.equal(r.wakeAt, at);
   assert.equal(calls[2][1], at + 30000);   // Tizen launch alarm 30 s later
+  assert.equal(JSON.stringify(calls[3]), JSON.stringify(['refreshTime', { hour: new Date(at).getHours(), minute: new Date(at).getMinutes() }]));
+  clock.t += 150000;
+  await timers[0].fn();
+  assert.deepEqual(names(calls).slice(4), ['standby', 'autoSleep', 'sleep']);
   assert.deepEqual(calls[4], ['standby', 'OFF']);
+  assert.deepEqual(calls[5], ['autoSleep', '5MIN']);
+  assert.equal(names(calls).filter((n) => n === 'set').length, 1); // no second alarm after settling
+});
+
+test('start raises the idle timer and reports the wake-up armed before the last sleep', async () => {
+  const first = load();
+  first.clock.t += 200000;
+  const r = await first.p.sleep({ sleepS: 900, reason: 'r', stayAwake: false }, () => {});
+  const { p, calls } = load({ store: first.store });   // the next boot: same localStorage
+  await p.start(() => {});
+  assert.deepEqual(calls[0], ['autoSleep', '10MIN']);
+  assert.match(p.notes[0], /autoSleep="5MIN" .*lastArmed=(\S+) idleNow="10MIN"/);
+  assert.equal(p.notes[0].match(/lastArmed=(\S+)/)[1], new Date(r.wakeAt).toISOString());
 });
 
 test('waits 60 s after a paint', async () => {

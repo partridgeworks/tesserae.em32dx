@@ -20,6 +20,9 @@
  *    set it from Tesserae's server_time (webapis.timer.setCurrentTime).
  *  - Samsung's daily screen refresh (03:00) wakes the panel even from full
  *    sleep: move it onto the planned wake (setScreenRefreshTime).
+ *  - The panel's idle timer ("Sleep after", from boot) can switch it off while
+ *    the app is still fetching or settling. The wake-up is therefore armed as
+ *    soon as the plan is known, and the timer is raised while the app works.
  *  - Unplugging USB sends the panel straight to deep sleep without telling
  *    the app: on the charger keep a spare wake-up armed.
  *  - Battery: webapis.deviced works on 1130.7 (despite "Since 10.0");
@@ -31,7 +34,7 @@
  */
 (function (root) {
   'use strict';
-  var K = { alarms: 'tesserae.em32dx.panelAlarms', clockSetAt: 'tesserae.em32dx.clockSetAt', spareUntil: 'tesserae.em32dx.spareUntil' };
+  var K = { alarms: 'tesserae.em32dx.panelAlarms', clockSetAt: 'tesserae.em32dx.clockSetAt', spareUntil: 'tesserae.em32dx.spareUntil', lastArmed: 'tesserae.em32dx.lastArmed' };
 
   function call(fn) {
     try { return { ok: true, value: fn() }; } catch (e) { return { ok: false, error: (e && (e.name + ': ' + (e.message || ''))) || String(e) }; }
@@ -58,6 +61,12 @@
     var LAUNCH_AFTER_S = 30;                          // Tizen alarm after the panel alarm (launcher is up ~45-60 s after it)
     var MAX_WAKE_S = 604800;
     var SPARE_S = cfg.spareWakeS || 1800;
+    // The panel's idle timer ("Sleep after" in the E-Paper app) runs from boot. While the
+    // app works (launch ~2 min after boot, fetch, paint, settle) it must not fire, so it is
+    // raised at start; before a planned sleep it goes back to 5 min, for wakes that find the
+    // app not started.
+    var IDLE_AWAKE = cfg.idleAwake || '10MIN';
+    var IDLE_ASLEEP = '5MIN';
     var drift = cfg.clockDriftPct === undefined ? 0.76 : cfg.clockDriftPct;
 
     // Firmware 1061.0 has no webapis.deviced; Chromium's Battery Status API is
@@ -146,11 +155,16 @@
         // One line per start in Tesserae's log: what the panel's own power settings are, so a
         // sleep nobody asked for can be traced without a debugger attached.
         var show = function (r) { return r.ok ? JSON.stringify(r.value) : 'ERR ' + r.error; };
+        var lastArmed = getJSON(K.lastArmed, 0);
+        var idleWas = call(function () { return ep.getAutoSleepTime(); });
+        var idle = call(function () { ep.setAutoSleepTime(IDLE_AWAKE); return ep.getAutoSleepTime(); });
         notes.push('start: bootReason=' + show(boot) +
-          ' autoSleep=' + show(call(function () { return ep.getAutoSleepTime(); })) +
+          ' autoSleep=' + show(idleWas) +
           ' networkStandby=' + show(call(function () { return ep.getNetworkStandby(); })) +
           ' scheduledWake=' + show(call(function () { return ep.getScheduleWakeupTime(); })) +
           ' refreshTime=' + show(call(function () { return ep.getScreenRefreshTime(); })) +
+          ' lastArmed=' + (lastArmed ? new Date(lastArmed).toISOString() : 'none') +
+          ' idleNow=' + show(idle) +
           ' clock=' + new Date(now()).toISOString());
         return Promise.resolve({ reason: boot.ok && Number(boot.value) ? 'scheduled-boot' : 'launch', fresh: true });
       },
@@ -216,17 +230,10 @@
           timer = setT(function () { wake({ reason: 'poll' }); }, Math.max(5, plan.sleepS) * 1000);
           return Promise.resolve({ mode: 'awake' });
         }
-        // Full sleep. Wait for any e-paper refresh to finish first.
-        var settle = Math.max(paintedAt + SETTLE_MS, loadedAt + START_SETTLE_MS) - now();
-        if (settle > 0) {
-          ui.status('waiting ' + Math.round(settle / 1000) + ' s for the panel to settle before sleeping');
-          var planned = now();
-          timer = setT(function () {
-            var left = plan.sleepS - Math.round((now() - planned) / 1000);
-            p.sleep({ sleepS: left, reason: plan.reason, stayAwake: false, serverTime: plan.serverTime && plan.serverTime + (now() - planned) / 1000 }, wake);
-          }, settle);
-          return Promise.resolve({ mode: 'settling', ms: settle });
-        }
+        // Full sleep. Arm the next wake-up FIRST, before waiting for the e-paper
+        // refresh to settle: the panel's own idle timer can switch it off during
+        // that wait, and a panel that goes down unarmed sleeps until the next
+        // daily screen refresh (lost the race on 2026-12-12 at 03:25).
         var sleepS = Math.min(MAX_WAKE_S, plan.sleepS);
         // The panel clock runs fast while asleep: aim later so it rings on time.
         var aimS = Math.min(MAX_WAKE_S, Math.round(sleepS * (1 + drift / 100)));
@@ -237,20 +244,33 @@
           timer = setT(function () { wake({ reason: 'timer-fallback' }); }, sleepS * 1000);
           return Promise.resolve({ mode: 'awake-fallback' });
         }
+        // The daily screen refresh wakes the panel too: a second wake source on the same minute.
         var hm = new Date(wakeAt);
         call(function () { ep.setScreenRefreshTime({ hour: hm.getHours(), minute: hm.getMinutes() }); });
-        var sb = call(function () { return ep.getNetworkStandby(); });
-        if (!sb.ok || sb.value !== 'OFF') note('epaper.setNetworkStandby', call(function () { ep.setNetworkStandby('OFF'); }));
-        // If a wake finds the app not started, the panel should not idle long.
-        call(function () { ep.setAutoSleepTime('5MIN'); });
-        setJSON(K.spareUntil, 0);
-        ui.status('sleeping; wake-up at ' + hm.toISOString());
-        // Safety net if the panel stays up (refused sleep): try again later.
-        timer = setT(function () { wake({ reason: 'still-up' }); }, Math.max(240, Math.min(sleepS, 3600)) * 1000);
-        var s = note('epaper.goToSleep', call(function () { ep.goToSleep(); }));
-        return Promise.resolve({ mode: s.ok ? 'sleep' : 'sleep-refused', wakeAt: wakeAt });
+        setJSON(K.lastArmed, wakeAt);
+        var settle = Math.max(paintedAt + SETTLE_MS, loadedAt + START_SETTLE_MS) - now();
+        if (settle > 0) {
+          ui.status('wake-up armed for ' + hm.toISOString() + '; waiting ' + Math.round(settle / 1000) + ' s for the panel to settle before sleeping');
+          timer = setT(function () { timer = null; goDown(wakeAt, sleepS, wake); }, settle);
+          return Promise.resolve({ mode: 'settling', ms: settle, wakeAt: wakeAt });
+        }
+        return Promise.resolve(goDown(wakeAt, sleepS, wake));
       }
     };
+
+    /** The wake-up is already armed: put the panel into full sleep now. */
+    function goDown(wakeAt, sleepS, wake) {
+      var sb = call(function () { return ep.getNetworkStandby(); });
+      if (!sb.ok || sb.value !== 'OFF') note('epaper.setNetworkStandby', call(function () { ep.setNetworkStandby('OFF'); }));
+      // If a wake finds the app not started, the panel should not idle long.
+      call(function () { ep.setAutoSleepTime(IDLE_ASLEEP); });
+      setJSON(K.spareUntil, 0);
+      ui.status('sleeping; wake-up at ' + new Date(wakeAt).toISOString());
+      // Safety net if the panel stays up (refused sleep): try again later.
+      timer = setT(function () { wake({ reason: 'still-up' }); }, Math.max(240, Math.min(sleepS, 3600)) * 1000);
+      var s = note('epaper.goToSleep', call(function () { ep.goToSleep(); }));
+      return { mode: s.ok ? 'sleep' : 'sleep-refused', wakeAt: wakeAt };
+    }
     return p;
   }
 

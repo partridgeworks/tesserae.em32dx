@@ -6,7 +6,7 @@
 #
 # Needs Tizen Studio CLI (~/tizen-studio/tools/ide/bin/tizen) and a security
 # profile created in Certificate Manager with a Samsung distributor certificate
-# that includes this panel's DUID. See docs/SETUP.md.
+# that includes this panel's DUID. See README.md, "Setup".
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PROFILE="${1:-PartridgeWorks}"

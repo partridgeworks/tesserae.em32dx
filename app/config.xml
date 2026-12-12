@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-        id="http://partridge.works/tesserae/em32dx" version="0.1.2" viewmodes="maximized">
+        id="http://partridge.works/tesserae/em32dx" version="0.1.3" viewmodes="maximized">
   <tizen:application id="TessEM32dx.Tesserae" package="TessEM32dx" required_version="8.0"/>
   <name>Tesserae</name>
   <description>Tesserae dashboard client for the Samsung EM32DX colour e-paper display.</description>
@@ -13,6 +13,17 @@
   <tizen:metadata key="http://samsung.com/tv/metadata/application/epaper.support" value="true"/>
   <!-- A real 2560x1440 page so frames show 1:1 (without it the page is 1920x1080). -->
   <tizen:metadata key="http://tizen.org/metadata/app_ui_type/base_screen_resolution" value="always"/>
+  <!-- TEST (2026-12-12): after a cold boot (button or alarm) the launcher fetches
+       sssp_config.xml and, finding the same version, does not start the app.
+       Frame's package 2.0.11 declared Samsung VXT Player's metadata exactly as
+       below and the panel then "started the app by itself at every wake"
+       (artRybka/Frame dada9406, 492c9a58; one night, firmware 1130.7). -->
+  <tizen:metadata key="http://samsung.com/tv/metadata/prelaunch.support" value="true"/>
+  <tizen:metadata key="http://tizen.org/metadata/settings/background.rendering.support" value="5000"/>
+  <tizen:metadata key="http://samsung.com/tv/metadata/disable.bgtimer.throttle" value="true"/>
+  <tizen:metadata key="http://samsung.com/tv/metadata/use.network" value="false"/>
+  <tizen:metadata key="http://samsung.com/tv/metadata/screen/orientation" value="all"/>
+  <tizen:metadata key="http://samsung.com/tv/metadata/discardable.memory.limit" value="128"/>
 
   <!-- Partner level: webapis.epaper (sleep / scheduled wake / refresh) and systemcontrol. -->
   <tizen:privilege name="http://developer.samsung.com/privilege/systemcontrol"/>

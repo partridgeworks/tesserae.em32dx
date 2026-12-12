@@ -16,8 +16,8 @@
  *    sleep no sooner than 60 s after a paint and 150 s after page load.
  *  - cancelScheduleWakeupTime fails (UnknownError) for alarms set before the
  *    last wake, so alarms are not cancelled; we only avoid duplicates.
- *  - The panel clock may start at 2024-01-01 and runs ~0.76 % fast asleep:
- *    set it from Tesserae's server_time (webapis.timer.setCurrentTime).
+ *  - The panel clock may start at 2024-01-01; Frame saw it run ~0.76 % fast
+ *    asleep (not seen on 1061.0): set it from Tesserae's server_time.
  *  - Samsung's daily screen refresh (03:00) wakes the panel even from full
  *    sleep: move it onto the planned wake (setScreenRefreshTime).
  *  - The panel's idle timer ("Sleep after", from boot) can switch it off while
@@ -67,7 +67,11 @@
     // app not started.
     var IDLE_AWAKE = cfg.idleAwake || '10MIN';
     var IDLE_ASLEEP = '5MIN';
-    var drift = cfg.clockDriftPct === undefined ? 0.76 : cfg.clockDriftPct;
+    // Frame measured a webapis.timer clock running 0.76 % fast asleep (1130.7). This panel
+    // (1061.0) does not: over 10- and 30-min sleeps, armed-to-check-in stayed ~40 s and the
+    // clock matched Tesserae at every start (2026-12-12). Aiming late would make a 21 h sleep
+    // land ~10 min late, so no correction unless config asks for one.
+    var drift = cfg.clockDriftPct === undefined ? 0 : cfg.clockDriftPct;
 
     // Firmware 1061.0 has no webapis.deviced; Chromium's Battery Status API is
     // the fallback there. Its BatteryManager is live, so fetch it once.

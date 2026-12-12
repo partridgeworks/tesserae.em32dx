@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-        id="http://partridge.works/tesserae/em32dx" version="0.1.3" viewmodes="maximized">
+        id="http://partridge.works/tesserae/em32dx" version="0.1.4" viewmodes="maximized">
   <tizen:application id="TessEM32dx.Tesserae" package="TessEM32dx" required_version="8.0"/>
   <name>Tesserae</name>
   <description>Tesserae dashboard client for the Samsung EM32DX colour e-paper display.</description>
@@ -13,11 +13,13 @@
   <tizen:metadata key="http://samsung.com/tv/metadata/application/epaper.support" value="true"/>
   <!-- A real 2560x1440 page so frames show 1:1 (without it the page is 1920x1080). -->
   <tizen:metadata key="http://tizen.org/metadata/app_ui_type/base_screen_resolution" value="always"/>
-  <!-- TEST (2026-12-12): after a cold boot (button or alarm) the launcher fetches
-       sssp_config.xml and, finding the same version, does not start the app.
-       Frame's package 2.0.11 declared Samsung VXT Player's metadata exactly as
-       below and the panel then "started the app by itself at every wake"
-       (artRybka/Frame dada9406, 492c9a58; one night, firmware 1130.7). -->
+  <!-- Samsung VXT Player's metadata, as Frame's package 2.0.11 declared it
+       (artRybka/Frame dada9406). Without it the launcher does not start the app
+       after a cold boot (power button or scheduled wake): it checks
+       sssp_config.xml and stops when the version is unchanged (0.1.2, 08:22).
+       With it (0.1.3, 2026-12-12) the launcher started the app 5-20 s after
+       boot on 2/2 button presses and 2/2 scheduled wakes; the Tizen alarm that
+       follows finds the app running and does nothing (no double start). -->
   <tizen:metadata key="http://samsung.com/tv/metadata/prelaunch.support" value="true"/>
   <tizen:metadata key="http://tizen.org/metadata/settings/background.rendering.support" value="5000"/>
   <tizen:metadata key="http://samsung.com/tv/metadata/disable.bgtimer.throttle" value="true"/>

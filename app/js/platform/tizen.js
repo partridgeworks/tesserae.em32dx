@@ -71,6 +71,10 @@
     // (1061.0) does not: over 10- and 30-min sleeps, armed-to-check-in stayed ~40 s and the
     // clock matched Tesserae at every start (2026-12-12). Aiming late would make a 21 h sleep
     // land ~10 min late, so no correction unless config asks for one.
+    // The panel boots ~90-110 s BEFORE its scheduled wake time (measured 2026-12-12 on 10-
+    // and 30-min sleeps), and with the launcher now starting the app at boot it checks in
+    // that early: before Tesserae's just-in-time render (60 s ahead). Aim this much later.
+    var WAKE_LEAD_S = cfg.wakeLeadS === undefined ? 90 : cfg.wakeLeadS;
     var drift = cfg.clockDriftPct === undefined ? 0 : cfg.clockDriftPct;
 
     // Firmware 1061.0 has no webapis.deviced; Chromium's Battery Status API is
@@ -241,7 +245,7 @@
         var sleepS = Math.min(MAX_WAKE_S, plan.sleepS);
         // The panel clock runs fast while asleep: aim later so it rings on time.
         var aimS = Math.min(MAX_WAKE_S, Math.round(sleepS * (1 + drift / 100)));
-        var wakeAt = now() + aimS * 1000;
+        var wakeAt = now() + (aimS + WAKE_LEAD_S) * 1000;
         var r2 = arm(wakeAt);
         if (!r2.panel.ok) {
           ui.status('cannot schedule a wake-up; staying awake on a JS timer');

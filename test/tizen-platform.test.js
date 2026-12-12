@@ -48,7 +48,7 @@ function load(opts = {}) {
   vm.runInContext(fs.readFileSync(__dirname + '/../app/js/platform/tizen.js', 'utf8'), ctx);
   const statuses = [];
   const ui = { status: (m) => statuses.push(m), showImage: async () => {}, showPage: async () => {} };
-  const p = ctx.TesseraePlatforms.tizen(ui, { _now: () => clock.t, _setTimeout: ctx.setTimeout, _clearTimeout: () => {}, clockDriftPct: opts.drift ?? 0 });
+  const p = ctx.TesseraePlatforms.tizen(ui, { _now: () => clock.t, _setTimeout: ctx.setTimeout, _clearTimeout: () => {}, clockDriftPct: opts.drift ?? 0, wakeLeadS: opts.lead ?? 0 });
   return { p, calls, timers, clock, statuses, store };
 }
 const names = (calls) => calls.map((c) => c[0]);
@@ -151,6 +151,16 @@ test('without Partner privilege it stays awake on a JS timer and says why', asyn
   const r = await p.sleep({ sleepS: 900, reason: 'r', stayAwake: false }, () => {});
   assert.equal(r.mode, 'awake-fallback');
   assert.ok(statuses.some((s) => /setScheduleWakeupTime failed: SecurityError/.test(s)));
+});
+
+test('aims the panel alarm later by the boot lead, so the app checks in on time', async () => {
+  const { p, calls, clock } = load({ lead: 90 });
+  clock.t += 200000;
+  const r = await p.sleep({ sleepS: 900, reason: 'r', stayAwake: false }, () => {});
+  const s = calls.find((c) => c[0] === 'set')[1];
+  const at = new Date(s.year, s.month - 1, s.day, s.hour, s.minute, s.second).getTime();
+  assert.equal(at - clock.t, (900 + 90) * 1000);
+  assert.equal(r.wakeAt, at);
 });
 
 test('caps a wake-up at one week', async () => {

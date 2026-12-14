@@ -37,7 +37,7 @@
  */
 (function (root) {
   'use strict';
-  var K = { alarms: 'tesserae.em32dx.panelAlarms', clockSet: 'tesserae.em32dx.clockSet', spareUntil: 'tesserae.em32dx.spareUntil', lastArmed: 'tesserae.em32dx.lastArmed' };
+  var K = { alarms: 'tesserae.em32dx.panelAlarms', clockSet: 'tesserae.em32dx.clockSet', spareUntil: 'tesserae.em32dx.spareUntil', lastArmed: 'tesserae.em32dx.lastArmed', drift: 'tesserae.em32dx.drift', updateWait: 'tesserae.em32dx.updateWait' };
 
   function call(fn) {
     try { return { ok: true, value: fn() }; } catch (e) { return { ok: false, error: (e && (e.name + ': ' + (e.message || ''))) || String(e) }; }
@@ -70,15 +70,26 @@
     // app not started.
     var IDLE_AWAKE = cfg.idleAwake || '10MIN';
     var IDLE_ASLEEP = '5MIN';
-    // Frame measured a webapis.timer clock running 0.76 % fast asleep (1130.7). This panel
-    // (1061.0) does not: over 10- and 30-min sleeps, armed-to-check-in stayed ~40 s and the
-    // clock matched Tesserae at every start (2026-12-12). Aiming late would make a 21 h sleep
-    // land ~10 min late, so no correction unless config asks for one.
-    // The panel boots ~90-110 s BEFORE its scheduled wake time (measured 2026-12-12 on 10-
-    // and 30-min sleeps), and with the launcher now starting the app at boot it checks in
-    // that early: before Tesserae's just-in-time render (60 s ahead). Aim this much later.
-    var WAKE_LEAD_S = cfg.wakeLeadS === undefined ? 90 : cfg.wakeLeadS;
-    var drift = cfg.clockDriftPct === undefined ? 0 : cfg.clockDriftPct;
+    // The clock the panel's alarms run on (webapis.timer) gains while asleep: ~1.1-1.25 % on
+    // this panel (1061.0, 13-14 Dec 2026), 0.76 % on Frame's (1130.7). NTP is off and the app's
+    // own clock reads right regardless, so nothing corrected it: after two days alarms fired
+    // 27 min early. The app now sets that clock at every wake (setClock) and aims each alarm
+    // later by the rate it measures between two resets (learnDrift), 1.1 % until it has one.
+    // config clockDriftPct pins the rate. What remains is the boot itself, which comes up
+    // ~10-30 s before the alarm; Tesserae renders 60 s ahead, so a short lead is plenty.
+    var WAKE_LEAD_S = cfg.wakeLeadS === undefined ? 30 : cfg.wakeLeadS;
+    var DRIFT_DEFAULT_PCT = 1.1;
+    function driftPct() {
+      if (cfg.clockDriftPct !== undefined) return cfg.clockDriftPct;
+      var d = getJSON(K.drift, null);
+      return d && d.pct >= 0 ? d.pct : DRIFT_DEFAULT_PCT;
+    }
+    // Launcher updates: the launcher downloads a newer package at a wake and installs it a
+    // few minutes later, restarting the app. A panel that went to sleep first cut the install
+    // short (14 Dec 2026, 08:30). When the install server offers a newer version, stay awake
+    // for it, at most twice per version.
+    var UPDATE_WAIT_MS = (cfg.updateWaitS || 600) * 1000;
+    var update = { pending: false, until: 0 };
 
     // Firmware 1061.0 has no webapis.deviced; Chromium's Battery Status API is
     // the fallback there. Its BatteryManager is live, so fetch it once.
@@ -173,6 +184,49 @@
       return r;
     }
 
+    /** Learn the drift rate from the clock reading at start and the last reset (needs an hour). */
+    function learnDrift(panelOff) {
+      var last = getJSON(K.clockSet, null);
+      if (panelOff === null || !last || !last.ok || !last.at) return;
+      var since = (now() - Date.parse(last.at)) / 1000;
+      if (!(since >= 3600)) return;
+      var pct = (panelOff - (last.panelOffAfter || 0)) / since * 100;
+      if (!(pct >= 0 && pct <= 5)) return;
+      var prev = getJSON(K.drift, null);
+      var avg = prev && prev.pct >= 0 ? (prev.pct + pct) / 2 : pct;
+      setJSON(K.drift, { pct: Math.round(avg * 1000) / 1000, last: Math.round(pct * 1000) / 1000, overS: Math.round(since) });
+    }
+
+    function versionNewer(a, b) {
+      a = String(a).split('.').map(Number); b = String(b).split('.').map(Number);
+      for (var i = 0; i < Math.max(a.length, b.length); i++) {
+        var x = a[i] || 0, y = b[i] || 0;
+        if (x !== y) return x > y;
+      }
+      return false;
+    }
+
+    /** Ask the install server whether the launcher is about to install a newer version. */
+    function checkUpdate() {
+      if (!cfg.installUrl || typeof root.fetch !== 'function') return Promise.resolve(null);
+      var url = String(cfg.installUrl).replace(/\/?$/, '/') + 'sssp_config.xml';
+      var mineR = call(function () { return tz.application.getCurrentApplication().appInfo.version; });
+      var mine = mineR.ok && mineR.value ? mineR.value : cfg.fwVersion;
+      return root.fetch(url, { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (xml) {
+        var m = /<ver>\s*([^<\s]+)\s*<\/ver>/.exec(xml || '');
+        if (!m || !mine || !versionNewer(m[1], mine)) return null;
+        var tries = getJSON(K.updateWait, {});
+        var n = tries.ver === m[1] ? tries.n || 0 : 0;
+        if (n >= 2) { notes.push('update ' + m[1] + ' offered but not installed after 2 waits; not waiting again'); return null; }
+        setJSON(K.updateWait, { ver: m[1], n: n + 1 });
+        update.pending = true;
+        update.until = loadedAt + UPDATE_WAIT_MS;
+        call(function () { ep.setAutoSleepTime('20MIN'); });
+        notes.push('update: ' + mine + ' -> ' + m[1] + ' offered; staying awake up to ' + Math.round(UPDATE_WAIT_MS / 60000) + ' min for the launcher to install it');
+        return m[1];
+      }, function () { return null; });
+    }
+
     var p = {
       name: 'tizen-epaper',
       storage: ls,
@@ -198,6 +252,7 @@
         setJSON(K.alarms, []);
         var idleWas = call(function () { return ep.getAutoSleepTime(); });
         var panel = w.timer && w.timer.getCurrentTime ? timerClock() : { raw: 'n/a', off: null };
+        learnDrift(panel.off);
         var idle = call(function () { ep.setAutoSleepTime(IDLE_AWAKE); return ep.getAutoSleepTime(); });
         notes.push('start: bootReason=' + show(boot) +
           ' autoSleep=' + show(idleWas) +
@@ -210,7 +265,9 @@
           ' panelClock=' + panel.raw + ' panelAhead=' + (panel.off === null ? '?' : panel.off + 's') +
           ' ntp=' + show(call(function () { return w.timer.getNTP(); })) +
           ' earlyBy=' + (boot.ok && Number(boot.value) && lastArmed ? Math.round((lastArmed - now()) / 1000) + 's' : '-') +
-          ' lastClockSet=' + JSON.stringify(getJSON(K.clockSet, null)));
+          ' lastClockSet=' + JSON.stringify(getJSON(K.clockSet, null)) +
+          ' drift=' + JSON.stringify(getJSON(K.drift, null)) + ' aimPct=' + driftPct());
+        checkUpdate();
         return Promise.resolve({ reason: boot.ok && Number(boot.value) ? 'scheduled-boot' : 'launch', fresh: true });
       },
 
@@ -280,8 +337,8 @@
         // that wait, and a panel that goes down unarmed sleeps until the next
         // daily screen refresh (lost the race on 2026-12-12 at 03:25).
         var sleepS = Math.min(MAX_WAKE_S, plan.sleepS);
-        // The panel clock runs fast while asleep: aim later so it rings on time.
-        var aimS = Math.min(MAX_WAKE_S, Math.round(sleepS * (1 + drift / 100)));
+        // The panel's alarm clock runs fast while asleep: aim later so it rings on time.
+        var aimS = Math.min(MAX_WAKE_S, Math.round(sleepS * (1 + driftPct() / 100)));
         var wakeAt = now() + (aimS + WAKE_LEAD_S) * 1000;
         var r2 = arm(wakeAt);
         if (!r2.panel.ok) {
@@ -305,6 +362,12 @@
 
     /** The wake-up is already armed: put the panel into full sleep now. */
     function goDown(wakeAt, sleepS, wake) {
+      if (update.pending && now() < update.until) {
+        // The alarm is armed; stay up so the launcher can finish installing, then run a fresh cycle.
+        ui.status('update waiting to install; staying awake until ' + new Date(update.until).toISOString());
+        timer = setT(function () { timer = null; wake({ reason: 'update-wait' }); }, update.until - now());
+        return { mode: 'update-wait', until: update.until, wakeAt: wakeAt };
+      }
       var sb = call(function () { return ep.getNetworkStandby(); });
       if (!sb.ok || sb.value !== 'OFF') note('epaper.setNetworkStandby', call(function () { ep.setNetworkStandby('OFF'); }));
       // If a wake finds the app not started, the panel should not idle long.

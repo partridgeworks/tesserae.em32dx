@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
-        id="http://partridge.works/tesserae/em32dx" version="0.1.6" viewmodes="maximized">
+        id="http://partridge.works/tesserae/em32dx" version="0.1.7" viewmodes="maximized">
   <tizen:application id="TessEM32dx.Tesserae" package="TessEM32dx" required_version="8.0"/>
   <name>Tesserae</name>
   <description>Tesserae dashboard client for the Samsung EM32DX colour e-paper display.</description>

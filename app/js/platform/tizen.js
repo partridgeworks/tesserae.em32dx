@@ -167,6 +167,12 @@
         // sleep nobody asked for can be traced without a debugger attached.
         var show = function (r) { return r.ok ? JSON.stringify(r.value) : 'ERR ' + r.error; };
         var lastArmed = getJSON(K.lastArmed, 0);
+        // A new start means the panel booted, and an alarm boot may have used up the alarm we
+        // recorded: the panel can fire it well before its time (06:20 for 06:47 on 2026-12-14,
+        // 06:38 and 09:35 for 06:47 and 09:47 the day before). Keeping the record made the
+        // per-minute de-duplication skip re-arming that same minute, so the panel never woke for
+        // the dashboard. De-duplicate only within one run of the app.
+        setJSON(K.alarms, []);
         var idleWas = call(function () { return ep.getAutoSleepTime(); });
         var idle = call(function () { ep.setAutoSleepTime(IDLE_AWAKE); return ep.getAutoSleepTime(); });
         notes.push('start: bootReason=' + show(boot) +

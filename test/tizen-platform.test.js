@@ -129,6 +129,21 @@ test('does not re-arm the same wake-up minute twice (alarms cannot be cancelled)
   assert.equal(names(calls).filter((n) => n === 'set').length, 1);
 });
 
+test('re-arms the same minute after a new start: an early alarm boot used it up (2026-12-14)', async () => {
+  // 19:19 the app arms 06:47; at 06:20 the panel boots early on that alarm; Tesserae still
+  // says 06:46, so the app must set 06:47 again, not skip it as "already set".
+  const store = {};
+  const first = load({ store });
+  first.clock.t += 200000;
+  await first.p.sleep({ sleepS: 900, reason: 'evening', stayAwake: false }, () => {});
+  assert.equal(names(first.calls).filter((n) => n === 'set').length, 1);
+  const second = load({ store });
+  second.clock.t = first.clock.t;
+  await second.p.start(() => {});
+  await second.p.sleep({ sleepS: 900, reason: 'early boot', stayAwake: false }, () => {});
+  assert.equal(names(second.calls).filter((n) => n === 'set').length, 1);
+});
+
 test('sets the panel clock from server_time when it is off', async () => {
   const { p, calls, clock } = load();
   clock.t += 200000;

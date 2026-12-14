@@ -26,6 +26,7 @@ function load(opts = {}) {
   };
   const ctx = {
     console, JSON, Math, Promise, Number, String,
+    fetch: opts.fetch,
     Date: class extends Date { constructor(...a) { a.length ? super(...a) : super(clock.t); } static now() { return clock.t; } },
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout: () => {},
     document: { addEventListener() {}, hidden: false },
@@ -53,7 +54,7 @@ function load(opts = {}) {
   vm.runInContext(fs.readFileSync(__dirname + '/../app/js/platform/tizen.js', 'utf8'), ctx);
   const statuses = [];
   const ui = { status: (m) => statuses.push(m), showImage: async () => {}, showPage: async () => {} };
-  const p = ctx.TesseraePlatforms.tizen(ui, { _now: () => clock.t, _setTimeout: ctx.setTimeout, _clearTimeout: () => {}, clockDriftPct: opts.drift ?? 0, wakeLeadS: opts.lead ?? 0 });
+  const p = ctx.TesseraePlatforms.tizen(ui, { _now: () => clock.t, _setTimeout: ctx.setTimeout, _clearTimeout: () => {}, clockDriftPct: opts.learn ? undefined : (opts.drift ?? 0), wakeLeadS: opts.lead ?? 0, ...(opts.cfg || {}) });
   return { p, calls, timers, clock, statuses, store };
 }
 const names = (calls) => calls.map((c) => c[0]);
@@ -171,6 +172,59 @@ test('an alarm boot reports how early it came', async () => {
   next.clock.t = r.wakeAt - 27 * 60000;
   await next.p.start(() => {});
   assert.match(next.p.notes[0], /earlyBy=1620s/);
+});
+
+const setAt = (calls) => { const s = calls.find((c) => c[0] === 'set')[1]; return new Date(s.year, s.month - 1, s.day, s.hour, s.minute, s.second).getTime(); };
+
+test('aims 1.1 % late until it has measured the drift', async () => {
+  const { p, calls, clock } = load({ learn: true });
+  clock.t += 200000;
+  await p.sleep({ sleepS: 72000, reason: 'r', stayAwake: false }, () => {});
+  assert.equal((setAt(calls) - clock.t) / 1000, Math.round(72000 * 1.011));
+});
+
+test('learns the drift rate from how far the panel clock ran ahead since the last reset', async () => {
+  const first = load({ learn: true });
+  first.clock.t += 200000;
+  await first.p.sleep({ sleepS: 900, reason: 'r', stayAwake: true, serverTime: first.clock.t / 1000 }, () => {});
+  // 20 h later the panel clock reads 1.25 % ahead
+  const next = load({ learn: true, store: first.store, panelAhead: 900 });
+  next.clock.t = first.clock.t + 72000 * 1000;
+  await next.p.start(() => {});
+  assert.match(next.p.notes[0], /drift=\{"pct":1\.25,"last":1\.25,"overS":72000\} aimPct=1\.25/);
+  await next.p.sleep({ sleepS: 36000, reason: 'r', stayAwake: false }, () => {});
+  assert.equal((setAt(next.calls) - next.clock.t) / 1000, Math.round(36000 * 1.0125));
+});
+
+test('stays awake while the launcher installs a newer version, at most twice per version', async () => {
+  const fetch = async () => ({ ok: true, text: async () => '<widget><ver>0.1.8</ver><size>1</size></widget>' });
+  const store = {};
+  for (const round of [1, 2, 3]) {
+    const { p, calls, timers, clock } = load({ store, fetch, cfg: { installUrl: 'http://x/install', fwVersion: '0.1.7' } });
+    await p.start(() => {});
+    await new Promise((r) => setImmediate(r));
+    const r = await p.sleep({ sleepS: 900, reason: 'r', stayAwake: false }, () => {});
+    clock.t += r.ms;
+    timers[timers.length - 1].fn();
+    if (round < 3) {
+      assert.ok(!names(calls).includes('sleep'), 'round ' + round + ' must not sleep');
+      assert.ok(calls.some((c) => c[0] === 'autoSleep' && c[1] === '20MIN'));
+      assert.equal(timers[timers.length - 1].ms, 600000 - r.ms);   // until 10 min after load, then a fresh cycle
+    } else {
+      assert.ok(names(calls).includes('sleep'), 'the third offer of the same version is not waited for');
+    }
+  }
+});
+
+test('does not wait when the install server has nothing newer', async () => {
+  const fetch = async () => ({ ok: true, text: async () => '<widget><ver>0.1.7</ver></widget>' });
+  const { p, calls, timers, clock } = load({ fetch, cfg: { installUrl: 'http://x/install', fwVersion: '0.1.7' } });
+  await p.start(() => {});
+  await new Promise((r) => setImmediate(r));
+  const r = await p.sleep({ sleepS: 900, reason: 'r', stayAwake: false }, () => {});
+  clock.t += r.ms;
+  timers[timers.length - 1].fn();
+  assert.ok(names(calls).includes('sleep'));
 });
 
 test('sets the panel clock from server_time when it is off', async () => {

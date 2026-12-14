@@ -11,6 +11,7 @@ function load(opts = {}) {
   const timers = [];
   const calls = [];
   let idle = '5MIN';
+  let panelAhead = opts.panelAhead ?? 0;   // seconds the panel's own clock reads ahead
   const deny = (name) => { if ((opts.deny || []).includes(name)) { const e = new Error('no privilege'); e.name = 'SecurityError'; throw e; } };
   const epaper = {
     getVersion: () => '1.0',
@@ -35,7 +36,11 @@ function load(opts = {}) {
       network: { getMac: () => 'aa-bb-cc-dd-ee-ff', getIp: () => '192.168.3.40', getWiFiSignalStrengthLevel: () => 4 },
       productinfo: { getRealModel: () => 'LH32EMDIBGBXEN', getFirmware: () => 'S-RSEDWWC-1130.7' },
       deviced: opts.noDeviced ? undefined : { getBatteryCapacity: () => 75, getBatteryPowerSource: () => opts.source ?? 'NO_CHARGER' },
-      timer: { setCurrentTime: (f) => calls.push(['clock', f]) }
+      timer: {
+        setCurrentTime: (f) => { calls.push(['clock', f]); panelAhead = 0; },
+        getCurrentTime: () => { const d = new Date(clock.t + panelAhead * 1000); return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate(), hour: d.getHours(), minute: d.getMinutes(), second: d.getSeconds() }; },
+        getNTP: () => 'ON'
+      }
     },
     tizen: {
       application: { getCurrentApplication: () => ({ appInfo: { id: 'TessEM32dx.Tesserae' } }) },
@@ -142,6 +147,30 @@ test('re-arms the same minute after a new start: an early alarm boot used it up 
   await second.p.start(() => {});
   await second.p.sleep({ sleepS: 900, reason: 'early boot', stayAwake: false }, () => {});
   assert.equal(names(second.calls).filter((n) => n === 'set').length, 1);
+});
+
+test('sets the panel clock once every run even when the app clock is right, and reports it next start', async () => {
+  const { p, calls, clock, store } = load({ panelAhead: 1620 });
+  clock.t += 200000;
+  await p.sleep({ sleepS: 900, reason: 'a', stayAwake: true, serverTime: clock.t / 1000 }, () => {});
+  await p.sleep({ sleepS: 900, reason: 'b', stayAwake: true, serverTime: clock.t / 1000 }, () => {});
+  assert.equal(names(calls).filter((n) => n === 'clock').length, 1);
+  const rec = JSON.parse(store['tesserae.em32dx.clockSet']);
+  assert.equal(rec.panelOffBefore, 1620); assert.equal(rec.panelOffAfter, 0); assert.equal(rec.ok, true);
+  const next = load({ store, boot: 1, panelAhead: 30 });
+  next.clock.t = clock.t;
+  await next.p.start(() => {});
+  assert.match(next.p.notes[0], /panelAhead=30s ntp="ON" .*lastClockSet=\{.*"panelOffBefore":1620/);
+});
+
+test('an alarm boot reports how early it came', async () => {
+  const first = load();
+  first.clock.t += 200000;
+  const r = await first.p.sleep({ sleepS: 3600, reason: 'r', stayAwake: false }, () => {});
+  const next = load({ store: first.store, boot: 1 });
+  next.clock.t = r.wakeAt - 27 * 60000;
+  await next.p.start(() => {});
+  assert.match(next.p.notes[0], /earlyBy=1620s/);
 });
 
 test('sets the panel clock from server_time when it is off', async () => {

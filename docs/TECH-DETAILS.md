@@ -23,7 +23,7 @@ Where our panel and Frame's disagree, both are given.
 3. [Software platform and APIs](#3-software-platform-and-apis)
 4. [Installing apps: the Custom content source](#4-installing-apps-the-custom-content-source)
 5. [The deep-sleep problem and how it was solved](#5-the-deep-sleep-problem-and-how-it-was-solved)
-6. [Anatomy of one wake (v0.1.4)](#6-anatomy-of-one-wake-v014)
+6. [Anatomy of one wake (v0.1.7)](#6-anatomy-of-one-wake-v017)
 7. [Battery measurements](#7-battery-measurements)
 8. [Display, orientation and colour](#8-display-orientation-and-colour)
 9. [The Samsung E-Paper mobile app](#9-the-samsung-e-paper-mobile-app)
@@ -48,12 +48,17 @@ Where our panel and Frame's disagree, both are given.
   same whether or not the screen is redrawn: the cost is the panel being awake for
   3–4 minutes. At two scheduled updates a day we estimate **4–7 weeks per charge**.
   Logging on the server is under way to confirm it.
-- **Four traps** cost us a night or a test run. All are handled in v0.1.4:
+- **Five traps** cost us a night, a morning or a test run. All are handled in v0.1.7:
   1. The panel's idle timer, counted from boot, can switch it off before the
      app has set the next alarm.
-  2. The panel boots about 1½ minutes **before** the alarm time.
+  2. **The clock the panel's alarms run on gains about 1.1–1.25 % while asleep,** and
+     nothing corrects it: network time is off, and the app's own clock reads right
+     regardless. After two days on the wall the alarms fired 27 minutes early. The app
+     now resets that clock at every wake and aims each alarm late by the measured rate.
   3. A launcher install from a new URL wipes the app's storage, and with it the pairing.
-  4. Any DOM change triggers a full e-paper refresh.
+  4. A launcher **update** is downloaded at a wake and installed minutes later. A panel
+     that goes back to sleep first cuts the install short.
+  5. Any DOM change triggers a full e-paper refresh.
 - **Colours are muted.** That is partly the Spectra 6 inks themselves. It is
   also partly that Tesserae's `circuitpython_png` renderer ignores the palette
   profile's saturation, exposure and S-curve (see [§8](#8-display-orientation-and-colour)).
@@ -118,7 +123,9 @@ Samsung's product APIs load from `$WEBAPIS/webapis/webapis.js`. The old SSSP
 | `navigator.getBattery()` (Chromium Battery Status API) | ✅ level and charging | It read 100 % for the first ~9 hours off a full charge, then tracked properly. See [§7](#7-battery-measurements) |
 | `webapis.network.getMac()`, `getIp()`, `getWiFiSignalStrengthLevel()` | ✅ | The device id is `em32dx_` plus the last six hex digits of the Wi-Fi MAC |
 | `webapis.productinfo.getRealModel()`, `getFirmware()` | ✅ | |
-| `webapis.timer.setCurrentTime` (privilege `devicetimer`) | available | The clock was already right at every start, so the app's set-if-more-than-20-s-off rarely fires |
+| `webapis.timer.getCurrentTime()` | ✅ `{year,month,day,hour,minute,second}` | **Reads the clock the panel's alarms run on.** It was 1708 s ahead of the app's `Date` on 14 Dec, while `Date` was right |
+| `webapis.timer.setCurrentTime({…})` (privilege `devicetimer`) | ✅ **corrects that clock** | 1708 s ahead before the call, −1 s after (14 Dec). The app calls it at every wake |
+| `webapis.timer.getNTP()` | `{"address":"","timeZone":"Universal","use":"OFF"}` | Network time is off on the panel |
 | `tizen.alarm.add(new tizen.AlarmAbsolute(t), appId)` | ✅ starts the app after a cold boot; a **no-op if the app is already running** | Doesn't survive sleep by itself; it fires at boot if due |
 | `blob:` URLs for images | ❌ (Frame) | Use `data:` URLs. The app reads the PNG with `FileReader` |
 
@@ -262,10 +269,10 @@ as well.
 
 | # | What happened | Cause | Fix (version) |
 |---|---|---|---|
-| 1 | **Overnight test: 8 perfect 30-minute wakes, then the panel stayed asleep from 03:25 until a button press at 08:22** | The panel's **idle timer ("Sleep after", 5 min) counts from boot**. The panel boots ~1½ min before the alarm. The Tizen alarm started the app 30 s after the alarm time. The app then waited 150 s from page load before arming the next alarm and sleeping. The previous seven cycles beat the idle timer by seconds; the 03:20 one lost, so no alarm was armed. The E-Paper app showed "Screen protection time, next scheduled: 03:21": the 03:22 cycle never armed | **Arm the next alarm and screen-refresh time as soon as the plan is known**, before the settle wait. Raise the idle timer to 10 min at start and set 5 min just before sleeping. The start report includes `lastArmed` (v0.1.2). Then 20+ consecutive on-time wakes |
+| 1 | **Overnight test: 8 perfect 30-minute wakes, then the panel stayed asleep from 03:25 until a button press at 08:22** | The panel's **idle timer ("Sleep after", 5 min) counts from boot**. The panel booted ahead of the alarm (clock drift, #3). The Tizen alarm started the app 30 s after the alarm time. The app then waited 150 s from page load before arming the next alarm and sleeping. The previous seven cycles beat the idle timer by seconds; the 03:20 one lost, so no alarm was armed. The E-Paper app showed "Screen protection time, next scheduled: 03:21": the 03:22 cycle never armed | **Arm the next alarm and screen-refresh time as soon as the plan is known**, before the settle wait. Raise the idle timer to 10 min at start and set 5 min just before sleeping. The start report includes `lastArmed` (v0.1.2). Then 20+ consecutive on-time wakes |
 | 2 | **Power-button wake did nothing** | Launcher only starts a newer version | VXT metadata (v0.1.3), §5.4 |
-| 3 | **The panel woke 90–110 s *before* its alarm time** (12 Dec, 10- and 30-min sleeps; for example, set 12:58:40, up 12:56:42) | Firmware boots ahead of the alarm. Once the launcher started the app at boot, the app checked in before Tesserae's just-in-time render (60 s ahead) | The alarm is set **90 s later** than the target (`wakeLeadS`, v0.1.4). One wake on 11 Dec came only ~13 s before its set time, so the lead isn't fully characterised |
-| 4 | **Clock drift.** Frame measured the panel clock running 0.76 % fast asleep, and v0.1.0 aimed alarms late to match | Not on our panel: alarm-to-check-in stayed ~40 s for 10- and 30-min sleeps, and the clock matched Tesserae at every start. On a 21-hour sleep the correction would have made the 06:00 update ~10 min late | Drift correction off by default (v0.1.2). `clockDriftPct` can turn it back on |
+| 3 | **The panel woke early, and earlier each day.** 0.7–2 min early on 12 Dec, then 9.5 min (13 Dec 06:38), 11.7 min (09:35) and 27 min (14 Dec 06:20) | **Clock drift**: the alarm clock (`webapis.timer`) gains ~1.1–1.25 % while asleep and nothing resets it. It grew at a steady 1.23–1.24 % between the 13 and 14 Dec wakes, and `getCurrentTime()` then read 1708 s ahead. Something reset it during long awake spells on 12 Dec, but never during the 3–4 minute wakes | `timer.setCurrentTime` from Tesserae's time at **every** wake (v0.1.6; the alarm after it rang 13 s early); aim each alarm late by the drift rate learned between two resets, 1.1 % until measured (v0.1.7); wake lead 30 s |
+| 4 | **Why drift was dismissed on 12 Dec (wrongly)** | On v0.1.2 the app was started by the Tizen launch alarm, which runs on the corrected clock, so check-ins landed ~40 s after the set time however early the panel had booted. The "90–110 s boot lead" seen next was accumulated drift; on 11–12 Dec v0.1.1 still had Frame's 0.76 % correction, which hid most of it | See #3 |
 | 5 | **An unplanned wake at 23:44** | The daily **screen-protection refresh** wakes the panel from full sleep. The app had moved it to 23:44 in an earlier cycle | The app sets the refresh time to its next planned wake every cycle, so the two wakes coincide |
 | 6 | **The panel slept by itself while the app was awake on the charger** (21:03, 22:45) | Factory idle timer of 30 min | The app manages the idle timer (#1). On mains it keeps a **spare alarm** 30 min ahead, so the panel comes back. It did at 21:42, 22:43 and 23:13 |
 | 7 | **Debug bar caused a full refresh every 30 s** | Any DOM change triggers an e-paper refresh | Debug text changes only together with a paint (v0.1.0). The production build has no debug bar |
@@ -273,21 +280,23 @@ as well.
 | 9 | **Server intervals under 5 min** (for example 167 s, to meet a lineup render) | Alarms closer than ~4 min are lost (Frame), because the panel is still going down | The app stays awake and polls for intervals under 300 s (`minDeepSleepS`) |
 | 10 | **Unplugging USB while awake** | Frame: the panel drops straight into deep sleep without telling the app | On the charger the app keeps a spare alarm armed. Since v0.1.4 a button press also recovers it |
 | 11 | **Sleeping during a refresh** | Frame: leaves a half-drawn screen and loses the alarm | Sleep no sooner than 150 s after page load and 60 s after a paint |
-| 12 | **Duplicate alarms** | Alarms can't be cancelled; re-arming the same minute is wasteful | The app de-duplicates per minute in `localStorage`. A button wake can still leave one stray short wake at an old alarm time |
+| 12 | **Duplicate alarms** | Alarms can't be cancelled; re-arming the same minute is wasteful | The app de-duplicates per minute, within one run only (see #13). A button wake can still leave one stray short wake at an old alarm time |
+| 13 | **The scheduled dashboard never arrived** (13 and 14 Dec): the panel woke early, was told to come back a few minutes later, and slept until a button press | The early boot used up the 06:47 alarm, but the app's per-minute record still listed it, so re-arming 06:47 was skipped as "already set" | The record is cleared at every start (v0.1.5). Note that with a fast clock, re-arming alone doesn't help: the panel already thinks it's 06:47 |
+| 14 | **An update hung half-installed** (14 Dec 08:30): the launcher downloaded 0.1.6 at a button wake, and the old app put the panel to sleep 2½ minutes later | The launcher installs a few minutes after downloading and restarts the app; sleeping first cuts it short. On 12 Dec updates had happened to land while the app stayed awake | With `installUrl` set, the app reads `sssp_config.xml` at start; if it offers a newer version it stays awake up to 10 min (idle timer 20 min), at most twice per version (v0.1.7). Updating *from* 0.1.6 or older: set Wake every to 1 minute in Tesserae, press the button, wait for the new version's check-in, then set it back |
 
 ---
 
-## 6. Anatomy of one wake (v0.1.4)
+## 6. Anatomy of one wake (v0.1.7)
 
 These are typical times from the 12 December logs. T is the moment the panel powers up.
 
 | Time | Event |
 |---|---|
-| T − (90–110 s) relative to the alarm we set | The panel starts booting ahead of its alarm, so T itself is earlier than the alarm time (§5.5 #3) |
+| T, about 10–30 s before the alarm | The panel boots slightly ahead of its alarm, with its alarm clock corrected at the last wake (§5.5 #3) |
 | T + a few s | Wi-Fi up. The launcher fetches `sssp_config.xml` |
 | T + 5–20 s | The launcher starts the app (VXT metadata). The app reports `start:` to Tesserae |
 | T + ~1 s after start | Check-in: `/status`, then `/frame` (ETag), then a download if the frame changed |
-| immediately | The next alarm is armed; the screen-refresh time is set to the same minute; the idle timer is raised to 10 min |
+| immediately | The panel's clock is set from Tesserae's time; the next alarm is armed, aimed late by the drift rate; the screen-refresh time is set to the same minute; the idle timer is raised to 10 min (20 min if an update is waiting) |
 | T + ~30 s | The PNG is painted 1:1 and the refresh flashes for ~30 s |
 | ≥ 150 s after page load, ≥ 60 s after paint | Idle timer back to 5 min, network standby OFF, `goToSleep()` |
 | T + 3–4 min | The panel is off the network |
@@ -303,8 +312,16 @@ start: bootReason=1 autoSleep=5 refreshTime={"hour":"13","minute":"27"} lastArme
 - `autoSleep`: the idle timer the panel woke with.
 - `lastArmed`: the alarm the app set before the last sleep.
 - `idleNow`: the idle timer after the app raised it.
+- `panelClock` / `panelAhead`: the alarm clock (`webapis.timer`) and how far ahead of the real time it reads, before this wake resets it.
+- `earlyBy`: for an alarm boot, how long before the armed time the app started.
+- `lastClockSet`: what the previous wake's reset saw before and after.
+- `drift` / `aimPct`: the learned drift rate and the rate used to aim alarms.
 
-The report also includes `networkStandby` and a `scheduledWake=ERR TypeMismatchError` entry, from the unreadable alarm getter.
+The report also includes `networkStandby`, `ntp` and a `scheduledWake=ERR TypeMismatchError` entry, from the unreadable alarm getter. Since v0.1.6 a start report looks like:
+
+```
+start: bootReason=1 … lastArmed=2026-12-14T08:57:40.034Z clock=2026-12-14T08:57:27.486Z panelAhead=4s earlyBy=13s lastClockSet={"at":"…08:48:28Z","panelOffBefore":1,"panelOffAfter":-1,"ok":true}
+```
 
 ---
 
@@ -534,9 +551,10 @@ Connecting with the app doesn't appear to wake the panel's Wi-Fi or disturb the 
 
 - **Drain in full sleep** on our panel. The battery log should show it within a week of hanging.
 - **Battery meter behaviour after a full charge.** How long does it stay at 100 %?
-- **Wake lead.** It was 90–110 s on 12 Dec but ~13 s once on 11 Dec. Does it depend on sleep length?
+- **What else resets the alarm clock?** Something did during long awake or charging spells on 12 Dec. Since v0.1.6 the app resets it itself, so this only matters for curiosity.
+- **The real drift rate.** v0.1.7 learns it per panel; check `drift` in the start reports over a week, and whether it changes with temperature (the room at night).
 - **Does a firmware update to 1130.7 change anything?** For example, whether
-  `webapis.deviced` appears, or whether the clock drift returns.
+  `webapis.deviced` appears, or whether network time can be turned on.
 - **The E-Paper app's BLE protocol.** If it is documented or can be sniffed, it
   could give a precise battery reading and remote settings without MDC.
 - **`rgb24` / Samsung's own dithering** compared with Tesserae's dithering, for colour.

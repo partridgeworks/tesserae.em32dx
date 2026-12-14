@@ -21,7 +21,7 @@ which drains the battery in about two days. This app's full sleep with a
 self-scheduled wake costs about 1 % of the battery per wake. At two dashboards
 a day that's an estimated **4–7 weeks per charge**.
 
-> **Status (12 December 2026):** v0.1.4 runs in production on an EM32DX on
+> **Status (14 December 2026):** v0.1.7 runs in production on an EM32DX on
 > firmware S-RSEDWWC-1061.0, with two scheduled updates a day plus button
 > wakes. Battery life is being logged. Everything we learned about the panel,
 > including its quirks, the deep-sleep solution, battery measurements and
@@ -276,7 +276,7 @@ pairs as the stock `circuitpython_generic` kind, and moves itself to
 `app/config.json` is packaged with the app. Production:
 
 ```json
-{ "fwVersion": "0.1.4", "serverUrl": "http://<tesserae-host>:8765" }
+{ "fwVersion": "0.1.7", "serverUrl": "http://<tesserae-host>:8765", "installUrl": "http://<install-host>:8790/install" }
 ```
 
 Keep `fwVersion` equal to the `version` in `app/config.xml`. The launcher only
@@ -394,6 +394,13 @@ E-Paper app. The app manages both on every wake.
 4. At the next wake the launcher sees the newer version and downloads it. It
    installs it and starts it within a few minutes. The pairing is kept, and
    Tesserae's device card shows the new `fw` version at the next check-in.
+   Press the power button to make that happen now.
+
+The app stays awake while the launcher installs (v0.1.7 and later, with `installUrl` set).
+**Updating from v0.1.6 or older,** keep the panel awake by hand, or the old app
+puts it to sleep mid-install and the screen freezes half-drawn: set **Wake every**
+to 1 minute in Tesserae, press the button, wait for a check-in on the new version,
+then set Wake every back.
 
 ---
 
@@ -472,12 +479,14 @@ The settings stack, from lowest to highest priority:
 | `codeBase` | (none) | Load the JS from this URL at start (development only) |
 | `rotation` | `270` | Mount rotation. 270 means the native top is on the right as it hangs; 90 is the other way |
 | `gamut` | `spectra_6` | Gamut announced to Tesserae |
-| `wakeLeadS` | `90` | Set the alarm this much later than the target. The panel boots ~1½ min early |
+| `installUrl` | (none) | The Custom app URL. With it, the app sees when the launcher is about to install a newer version and stays awake for it |
+| `updateWaitS` | `600` | How long to stay awake for a launcher update, at most twice per version |
+| `wakeLeadS` | `30` | Set the alarm this much later than the target. The panel boots a few seconds before its alarm |
 | `idleAwake` | `10MIN` | Idle timer ("Sleep after") while the app works. It is set to `5MIN` just before sleep |
 | `minDeepSleepS` | `300` | Below this, stay awake and poll instead of a full sleep (closer alarms get lost) |
 | `paintSettleS` / `startSettleS` | `60` / `150` | Don't sleep sooner than this after a paint, or after page load |
 | `spareWakeS` | `1800` | On the charger, keep a spare alarm this far ahead (unplugging sends the panel to sleep instantly) |
-| `clockDriftPct` | `0` | Aim alarms this % later. Frame's panel ran 0.76 % fast; ours doesn't |
+| `clockDriftPct` | learned (1.1 until measured) | Aim alarms this % later, for the panel's alarm clock gaining while asleep. Unset, the app measures the rate between clock resets; set it to pin a value |
 | `sleepMinS` / `sleepMaxS` / `sleepDefaultS` | `60` / 7 days / `900` | Clamp for the server's sleep answer |
 | `backoffS` | `[60,120,300,900,1800]` | Retry delays after failed wakes |
 | `pairPollS` / `pairAwakeBudgetS` / `pairSleepS` | `30` / `600` / `300` | Pairing: poll interval, how long to stay awake polling, then sleep between tries |
@@ -501,6 +510,8 @@ Cadence, schedules and quiet hours come from the device's settings in Tesserae, 
 | Registration gives "Server error", then "instance file already exists" | The Tesserae server's disk is full. Free space, move the zero-byte `data/devices/<id>.json` aside, and register again |
 | The panel stopped waking | Read the last start report: did `lastArmed` show the next wake? Press the button to start a fresh cycle. See [TECH-DETAILS §5.5](docs/TECH-DETAILS.md#55-bugs-and-quirks-found-on-the-way-and-the-fixes) |
 | An unexpected wake at an odd time | The daily "Screen protection time", or an old alarm (alarms can't be cancelled). It is usually a one-off |
+| Scheduled wakes come early and miss the dashboard | The panel's alarm clock drifting. Check `panelAhead` and `drift` in the start reports; v0.1.6+ resets it every wake |
+| The screen froze half-drawn after an update | The panel slept mid-install. Set Wake every to 1 minute, press the button, wait for the new version's check-in, set it back |
 | Battery shows 100 % for hours | Normal after a full charge: the reading sticks. Use the E-Paper app's reading |
 | Colours are dull | See [TECH-DETAILS §8.3](docs/TECH-DETAILS.md#83-colour). Keep Contrast at 1.0 |
 | The panel flashes every 30 s while debugging | Something is changing the DOM between paints |

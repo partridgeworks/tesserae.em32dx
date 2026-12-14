@@ -56,8 +56,9 @@ Where our panel and Frame's disagree, both are given.
      regardless. After two days on the wall the alarms fired 27 minutes early. The app
      now resets that clock at every wake and aims each alarm late by the measured rate.
   3. A launcher install from a new URL wipes the app's storage, and with it the pairing.
-  4. A launcher **update** is downloaded at a wake and installed minutes later. A panel
-     that goes back to sleep first cuts the install short.
+  4. A launcher **update** is downloaded at a wake but installed only once the panel
+     sleeps; the new version runs from the next wake. Meanwhile the screen may show
+     Samsung's install screen, part-drawn. Keeping the panel awake just delays it.
   5. Any DOM change triggers a full e-paper refresh.
 - **Colours are muted.** That is partly the Spectra 6 inks themselves. It is
   also partly that Tesserae's `circuitpython_png` renderer ignores the palette
@@ -158,9 +159,11 @@ the E-Paper app you give it a URL (`http://host:port/install`) and a timeout.
 
   The server must send `Content-Length` (no chunked transfer). Python's
   `http.server` and `tools/dev-server.js` both do.
-- If `<ver>` is **newer** than the installed app, it downloads `<widgetname>.wgt`,
-  installs it and starts it. We saw a download at a wake (09:00:19), then the
-  reinstall and a fresh start of the app about 5 minutes later.
+- If `<ver>` is **newer** than the installed app, it downloads `<widgetname>.wgt` at
+  that wake, but the old version keeps running. The launcher **installs while the panel
+  sleeps**, and the new version starts at the next wake. On 14 Dec, 0.1.7 sat downloaded
+  for 15 minutes while the panel was kept awake; once it slept, the next boot ran 0.1.7.
+  The screen can show Samsung's install screen, part-drawn, until that next wake.
 - **Same URL, newer version: the app's `localStorage` survives,** and with it the
   Tesserae pairing (0.1.2 → 0.1.3 → 0.1.4, all fine).
 - **A changed URL is a fresh install that wipes `localStorage`.** Tesserae then
@@ -282,7 +285,7 @@ as well.
 | 11 | **Sleeping during a refresh** | Frame: leaves a half-drawn screen and loses the alarm | Sleep no sooner than 150 s after page load and 60 s after a paint |
 | 12 | **Duplicate alarms** | Alarms can't be cancelled; re-arming the same minute is wasteful | The app de-duplicates per minute, within one run only (see #13). A button wake can still leave one stray short wake at an old alarm time |
 | 13 | **The scheduled dashboard never arrived** (13 and 14 Dec): the panel woke early, was told to come back a few minutes later, and slept until a button press | The early boot used up the 06:47 alarm, but the app's per-minute record still listed it, so re-arming 06:47 was skipped as "already set" | The record is cleared at every start (v0.1.5). Note that with a fast clock, re-arming alone doesn't help: the panel already thinks it's 06:47 |
-| 14 | **An update hung half-installed** (14 Dec 08:30): the launcher downloaded 0.1.6 at a button wake, and the old app put the panel to sleep 2½ minutes later | The launcher installs a few minutes after downloading and restarts the app; sleeping first cuts it short. On 12 Dec updates had happened to land while the app stayed awake | With `installUrl` set, the app reads `sssp_config.xml` at start; if it offers a newer version it stays awake up to 10 min (idle timer 20 min), at most twice per version (v0.1.7). Updating *from* 0.1.6 or older: set Wake every to 1 minute in Tesserae, press the button, wait for the new version's check-in, then set it back |
+| 14 | **The screen froze half-drawn after an update** (14 Dec 08:30): the launcher downloaded 0.1.6 at a button wake, and the panel went back to sleep | Not a fault: the launcher installs while the panel sleeps, and its install screen stays on the glass until the next wake, which then runs the new version (0.1.6 checked in 30 s after the next press, with no second download) | Nothing to fix. Publish, press the button once, and the version after that wake runs. v0.1.7's "stay awake while an update is waiting" (`installUrl`) was built on the wrong model: it only delays the install. Keeping the panel awake via Wake every 1 minute didn't help either |
 
 ---
 

@@ -37,7 +37,7 @@
  */
 (function (root) {
   'use strict';
-  var K = { alarms: 'tesserae.em32dx.panelAlarms', clockSetAt: 'tesserae.em32dx.clockSetAt', spareUntil: 'tesserae.em32dx.spareUntil', lastArmed: 'tesserae.em32dx.lastArmed' };
+  var K = { alarms: 'tesserae.em32dx.panelAlarms', clockSet: 'tesserae.em32dx.clockSet', spareUntil: 'tesserae.em32dx.spareUntil', lastArmed: 'tesserae.em32dx.lastArmed' };
 
   function call(fn) {
     try { return { ok: true, value: fn() }; } catch (e) { return { ok: false, error: (e && (e.name + ': ' + (e.message || ''))) || String(e) }; }
@@ -135,18 +135,41 @@
       return out;
     }
 
-    /** Correct the panel clock from Tesserae's clock (UTC seconds), at most hourly unless it is far off. */
+    /**
+     * The panel's own clock, as Samsung's timer API reads it, in seconds ahead of the app's
+     * clock (null if unreadable). Read for the start report: the alarm clock ran ~1.25 % fast
+     * asleep (2026-12-14) while the app's clock was right at every start.
+     */
+    function timerClock() {
+      var r = call(function () { return w.timer.getCurrentTime(); });
+      var v = r.ok ? r.value : null;
+      var off = null;
+      if (v && typeof v === 'object' && v.year > 0) {
+        off = Math.round((new Date(v.year, v.month - 1, v.day, v.hour, v.minute, v.second || 0).getTime() - now()) / 1000);
+      } else if (v instanceof Date || typeof v === 'number') {
+        off = Math.round((new Date(v).getTime() - now()) / 1000);
+      }
+      return { raw: r.ok ? JSON.stringify(v) : 'ERR ' + r.error, off: off };
+    }
+
+    /**
+     * Set the panel clock from Tesserae's clock (UTC seconds) once per run, and again whenever
+     * it is 20 s or more off. The app's own clock was right at every start, but the clock the
+     * panel's alarms run on was not: it ran about 1.25 % fast while asleep and short wakes did
+     * not correct it, so alarms fired earlier each day (27 min early on 2026-12-14). Setting the
+     * time at every wake is what Frame relied on. The result goes into the next start report.
+     */
+    var clockSetThisRun = false;
     function setClock(serverTime) {
       if (!(serverTime > 0) || !w.timer || !w.timer.setCurrentTime) return null;
       var off = now() / 1000 - serverTime;
-      var lastSet = Number(ls.getItem(K.clockSetAt) || 0);
-      if (Math.abs(off) < 20 || (Math.abs(off) < 300 && now() - lastSet < 3600 * 1000)) return null;
+      if (clockSetThisRun && Math.abs(off) < 20) return null;
+      var before = timerClock();
       var r = note('timer.setCurrentTime', call(function () { return w.timer.setCurrentTime(fields(new Date(serverTime * 1000))); }));
-      if (r.ok) {
-        ls.setItem(K.clockSetAt, String(now()));
-        setJSON(K.alarms, []); // alarms set by the old clock are meaningless now
-      }
-      ui.status('clock was ' + Math.round(off) + ' s off; set ' + (r.ok ? 'ok' : 'failed'));
+      var after = timerClock();
+      clockSetThisRun = true;
+      setJSON(K.clockSet, { at: new Date(now()).toISOString(), appOff: Math.round(off), panelOffBefore: before.off, panelOffAfter: after.off, ok: r.ok });
+      if (Math.abs(off) >= 20) ui.status('clock was ' + Math.round(off) + ' s off; set ' + (r.ok ? 'ok' : 'failed'));
       return r;
     }
 
@@ -174,6 +197,7 @@
         // the dashboard. De-duplicate only within one run of the app.
         setJSON(K.alarms, []);
         var idleWas = call(function () { return ep.getAutoSleepTime(); });
+        var panel = w.timer && w.timer.getCurrentTime ? timerClock() : { raw: 'n/a', off: null };
         var idle = call(function () { ep.setAutoSleepTime(IDLE_AWAKE); return ep.getAutoSleepTime(); });
         notes.push('start: bootReason=' + show(boot) +
           ' autoSleep=' + show(idleWas) +
@@ -182,7 +206,11 @@
           ' refreshTime=' + show(call(function () { return ep.getScreenRefreshTime(); })) +
           ' lastArmed=' + (lastArmed ? new Date(lastArmed).toISOString() : 'none') +
           ' idleNow=' + show(idle) +
-          ' clock=' + new Date(now()).toISOString());
+          ' clock=' + new Date(now()).toISOString() +
+          ' panelClock=' + panel.raw + ' panelAhead=' + (panel.off === null ? '?' : panel.off + 's') +
+          ' ntp=' + show(call(function () { return w.timer.getNTP(); })) +
+          ' earlyBy=' + (boot.ok && Number(boot.value) && lastArmed ? Math.round((lastArmed - now()) / 1000) + 's' : '-') +
+          ' lastClockSet=' + JSON.stringify(getJSON(K.clockSet, null)));
         return Promise.resolve({ reason: boot.ok && Number(boot.value) ? 'scheduled-boot' : 'launch', fresh: true });
       },
 

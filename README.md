@@ -391,16 +391,17 @@ E-Paper app. The app manages both on every wake.
 1. Bump `version` in `app/config.xml`, and `fwVersion` in `app/config.json` to match.
 2. `npm test`, then `tools/package.sh <profile>`.
 3. Copy both `dist/` files to the install directory, on the same URL.
-4. At the next wake the launcher sees the newer version and downloads it. It
-   installs it and starts it within a few minutes. The pairing is kept, and
-   Tesserae's device card shows the new `fw` version at the next check-in.
-   Press the power button to make that happen now.
+4. Press the power button once. At that wake the launcher sees the newer version
+   and downloads it. The old version still runs for that wake, then the panel goes
+   back to sleep as usual.
+5. The launcher installs the new version **while the panel is asleep**. The screen
+   may show Samsung's install screen, part-drawn, until the next wake. That's normal.
+6. At the next wake, the new version runs and redraws the dashboard. Press the button
+   again to see it straight away; otherwise the next scheduled wake does it. The pairing
+   is kept, and Tesserae's device card shows the new `fw` version at the check-in.
 
-The app stays awake while the launcher installs (v0.1.7 and later, with `installUrl` set).
-**Updating from v0.1.6 or older,** keep the panel awake by hand, or the old app
-puts it to sleep mid-install and the screen freezes half-drawn: set **Wake every**
-to 1 minute in Tesserae, press the button, wait for a check-in on the new version,
-then set Wake every back.
+Don't keep the panel awake to help the install (for example by setting Wake every to
+1 minute). The launcher waits for the panel to sleep, so keeping it awake only delays the install.
 
 ---
 
@@ -479,8 +480,8 @@ The settings stack, from lowest to highest priority:
 | `codeBase` | (none) | Load the JS from this URL at start (development only) |
 | `rotation` | `270` | Mount rotation. 270 means the native top is on the right as it hangs; 90 is the other way |
 | `gamut` | `spectra_6` | Gamut announced to Tesserae |
-| `installUrl` | (none) | The Custom app URL. With it, the app sees when the launcher is about to install a newer version and stays awake for it |
-| `updateWaitS` | `600` | How long to stay awake for a launcher update, at most twice per version |
+| `installUrl` | (none) | The Custom app URL. With it, the app checks at each start whether a newer version is waiting, and if so stays awake for up to `updateWaitS` before sleeping (at most twice per version). That turned out to be unnecessary, because the launcher installs while the panel sleeps; it only delays the install |
+| `updateWaitS` | `600` | How long to stay awake when a newer version is waiting (see `installUrl`) |
 | `wakeLeadS` | `30` | Set the alarm this much later than the target. The panel boots a few seconds before its alarm |
 | `idleAwake` | `10MIN` | Idle timer ("Sleep after") while the app works. It is set to `5MIN` just before sleep |
 | `minDeepSleepS` | `300` | Below this, stay awake and poll instead of a full sleep (closer alarms get lost) |
@@ -511,7 +512,7 @@ Cadence, schedules and quiet hours come from the device's settings in Tesserae, 
 | The panel stopped waking | Read the last start report: did `lastArmed` show the next wake? Press the button to start a fresh cycle. See [TECH-DETAILS §5.5](docs/TECH-DETAILS.md#55-bugs-and-quirks-found-on-the-way-and-the-fixes) |
 | An unexpected wake at an odd time | The daily "Screen protection time", or an old alarm (alarms can't be cancelled). It is usually a one-off |
 | Scheduled wakes come early and miss the dashboard | The panel's alarm clock drifting. Check `panelAhead` and `drift` in the start reports; v0.1.6+ resets it every wake |
-| The screen froze half-drawn after an update | The panel slept mid-install. Set Wake every to 1 minute, press the button, wait for the new version's check-in, set it back |
+| The screen shows a part-drawn install screen after an update | Normal: the launcher installs while the panel sleeps. The next wake (or a button press) runs the new version and redraws the dashboard |
 | Battery shows 100 % for hours | Normal after a full charge: the reading sticks. Use the E-Paper app's reading |
 | Colours are dull | See [TECH-DETAILS §8.3](docs/TECH-DETAILS.md#83-colour). Keep Contrast at 1.0 |
 | The panel flashes every 30 s while debugging | Something is changing the DOM between paints |

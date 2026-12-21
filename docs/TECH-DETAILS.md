@@ -46,8 +46,8 @@ Where our panel and Frame's disagree, both are given.
   metadata it doesn't.
 - **Each wake costs about 1–1.3 % of the battery** (measured). That is roughly the
   same whether or not the screen is redrawn: the cost is the panel being awake for
-  3–4 minutes. At two scheduled updates a day we estimate **4–7 weeks per charge**.
-  Logging on the server is under way to confirm it.
+  3–4 minutes. **In production (v0.1.7, two scheduled wakes a day) it used about
+  3¼ % a day: roughly 4 weeks per charge** ([§7.2](#72-in-production-v017-1721-december-2026)).
 - **Five traps** cost us a night, a morning or a test run. All are handled in v0.1.7:
   1. The panel's idle timer, counted from boot, can switch it off before the
      app has set the next alarm.
@@ -357,7 +357,32 @@ What this tells us:
 - **Drain while asleep is not yet measured.** Frame measured about 1 %/day on 18–19 November.
   Our overnight data hints at less, but the meter was stuck.
 
-### 7.2 Projection for the wall (2 scheduled updates a day plus occasional button presses)
+### 7.2 In production (v0.1.7), 17–21 December 2026
+
+Four days on the room wall, on battery, with no button presses: lineup pushes at
+06:45 and 08:55, Tesserae's "wake every" at 24 h.
+
+| Day | Morning wake | Second wake | Battery at the two check-ins |
+|---|---|---|---|
+| 18 Dec | 06:46:34 | 08:56:57 | 23 % → 20 % |
+| 19 Dec | 06:46:25 | 08:56:52 | 19 % → 18 % |
+| 20 Dec | 06:46:35 | 08:56:57 | 15 % → 14 % |
+| 21 Dec | 06:46:29 | 08:56:56 | 14 % → 10 % |
+
+- **The wake schedule works.** Exactly two alarm wakes a day, no extra or early wakes. Each
+  check-in lands 20–50 s after Tesserae's predicted wake, after the lineup push (06:45:2x,
+  08:55:2x), so the new dashboard is always waiting.
+- **The drift correction works.** The learned rate stayed at 1.20–1.23 % (per `drift` in the
+  start reports). At each morning wake the panel's clock read 955–967 s ahead, which is what
+  the app had aimed for; after the 2-hour sleep it read 93–96 s ahead.
+- **Battery: 23 % (17 Dec 08:57) → 10 % (21 Dec 08:56), 13 % in exactly 4 days: about
+  3¼ % a day** (3–3½ %, as the meter reports whole percents). That is 8 wakes, so at the
+  1¼–1½ % per wake measured on 12 Dec most of it is the wakes, and full sleep costs little.
+  The readings are too coarse to split the two cleanly.
+- **About 4 weeks per charge** (26–30 days from full to the 10 % low-battery point) at two
+  wakes a day. One wake a day would give roughly 6–7 weeks.
+
+### 7.3 Projection before production (written 12 Dec)
 
 | Assumption | %/day | Days per charge (100 → 10 %) |
 |---|---|---|
@@ -365,11 +390,11 @@ What this tells us:
 | 1 %/wake, negligible sleep drain | ~2 | ~45 (6–7 weeks) |
 | 1.25 %/wake plus Frame's 1 %/day asleep | ~3.5 | ~26 (4 weeks) |
 
-That gives **4–7 weeks**, within the owner's one-month target in all but the worst
-case. Widgets that declare change times can add wakes ([§11](#11-how-tesserae-drives-the-panel)).
+That gave **4–7 weeks**. Production landed at the low end (§7.2), which matches the
+third row: about 1¼ % per wake plus some drain while asleep. Widgets that declare change times can add wakes ([§11](#11-how-tesserae-drives-the-panel)).
 Every extra wake costs about a day's sleep.
 
-### 7.3 Other people's figures (reported)
+### 7.4 Other people's figures (reported)
 
 | Approach | Source | Result |
 |---|---|---|
@@ -384,7 +409,7 @@ two refreshes. On cost per wake alone, the SwitchBot route would last perhaps tw
 The app route wins on everything else: no hardware on the frame, any schedule,
 ad-hoc updates with a button press, and telemetry.
 
-### 7.4 Where the battery is logged
+### 7.5 Where the battery is logged
 
 A cron job on the Tesserae server runs `tools/batterylog.py` every minute. Each
 check-in and start report appears as one line in `~/em32dx-install/battery.log`,
@@ -552,10 +577,10 @@ Connecting with the app doesn't appear to wake the panel's Wi-Fi or disturb the 
 
 ## 12. Open questions
 
-- **Drain in full sleep** on our panel. The battery log should show it within a week of hanging.
+- **Drain in full sleep** on our panel. Small (§7.2), but the whole-percent readings can't separate it from the wakes. A day of no wakes would measure it.
 - **Battery meter behaviour after a full charge.** How long does it stay at 100 %?
 - **What else resets the alarm clock?** Something did during long awake or charging spells on 12 Dec. Since v0.1.6 the app resets it itself, so this only matters for curiosity.
-- **The real drift rate.** v0.1.7 learns it per panel; check `drift` in the start reports over a week, and whether it changes with temperature (the room at night).
+- **The real drift rate.** Answered: 1.20–1.23 % over 17–21 Dec, steady through cold room nights (§7.2).
 - **Does a firmware update to 1130.7 change anything?** For example, whether
   `webapis.deviced` appears, or whether network time can be turned on.
 - **The E-Paper app's BLE protocol.** If it is documented or can be sniffed, it

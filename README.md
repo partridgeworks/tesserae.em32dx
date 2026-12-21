@@ -84,7 +84,7 @@ a day that's an estimated **4–7 weeks per charge**.
   1440×2560 portrait dashboard into the panel's native 2560×1440 buffer, already
   dithered to the six inks. The app shows it pixel for pixel.
 
-The full story is in [TECH-DETAILS §5](docs/TECH-DETAILS.md#5-the-deep-sleep-problem-and-how-it-was-solved).
+The full story is in [TECH-DETAILS §5](docs/TECH-DETAILS.md#5-the-deep-sleep-problem).
 It includes the alternatives (SwitchBot, MDC, network standby) and the four traps
 that each cost a test run.
 
@@ -119,8 +119,6 @@ that each cost a test run.
 | `server/hardware/samsung/em32dx.json` | The Tesserae device kind `samsung_em32dx` |
 | `test/` | Node tests (`npm test`) |
 | `docs/TECH-DETAILS.md` | Everything we learned about the panel |
-| `docs/DEVICE-TEST-PLAN.md` | The on-device bring-up checklist, with its results |
-| `docs/HANDOFF-circuitpython-tone.md` | Plan for adding saturation and tone settings to Tesserae's `circuitpython_png` renderer |
 
 ---
 
@@ -251,7 +249,7 @@ accepts updates signed by the same author.
 and runs. Every `webapis.epaper` call then fails with `SecurityError`, and the app
 falls back to staying awake on a timer. That's useful for testing on mains, but
 useless on battery. The fallback route that needs no certificate is a SwitchBot
-on the power button plus an MDC push (see [TECH-DETAILS §5.2](docs/TECH-DETAILS.md#52-approaches-considered)).
+on the power button plus an MDC push (see [TECH-DETAILS §5](docs/TECH-DETAILS.md#5-the-deep-sleep-problem)).
 
 ### 6. The device kind on your Tesserae server
 
@@ -358,7 +356,7 @@ If the app later loses its token (after a URL change), the device page shows
 - **Colour:** leave **Contrast at 1.0.** On this renderer any other value turns
   the image greyscale. The palette profile's saturation, exposure and S-curve
   currently have no effect on this panel
-  (see [TECH-DETAILS §8.3](docs/TECH-DETAILS.md#83-colour)).
+  (see [TECH-DETAILS §9](docs/TECH-DETAILS.md#9-display-orientation-and-colour)).
 
 **On the panel:** charge it fully, note the E-Paper app's battery reading and the
 time (a baseline for the log), then unplug it and hang it. The native top edge goes
@@ -421,7 +419,7 @@ The script takes the device id as an argument, and the data directory from
 `TESSERAE_DATA` (default `~/tesserae/data/core`). The panel's own battery reading
 sticks at 100 % for some hours after a full charge, so the E-Paper app's reading is
 the best reference. Measured costs and projections are in
-[TECH-DETAILS §7](docs/TECH-DETAILS.md#7-battery-measurements).
+[TECH-DETAILS §8](docs/TECH-DETAILS.md#8-battery).
 
 ---
 
@@ -509,12 +507,12 @@ Cadence, schedules and quiet hours come from the device's settings in Tesserae, 
 | The image is upside down on the wall | Wrong `rotation` (270 vs 90). Re-register so Tesserae picks up the new value |
 | "Register me" after an update | The custom URL changed, which is a fresh install. Click **Allow re-pair** on the device page |
 | Registration gives "Server error", then "instance file already exists" | The Tesserae server's disk is full. Free space, move the zero-byte `data/devices/<id>.json` aside, and register again |
-| The panel stopped waking | Read the last start report: did `lastArmed` show the next wake? Press the button to start a fresh cycle. See [TECH-DETAILS §5.5](docs/TECH-DETAILS.md#55-bugs-and-quirks-found-on-the-way-and-the-fixes) |
+| The panel stopped waking | Read the last start report: did `lastArmed` show the next wake? Press the button to start a fresh cycle. See [TECH-DETAILS §7](docs/TECH-DETAILS.md#7-problems-found-and-fixes) |
 | An unexpected wake at an odd time | The daily "Screen protection time", or an old alarm (alarms can't be cancelled). It is usually a one-off |
 | Scheduled wakes come early and miss the dashboard | The panel's alarm clock drifting. Check `panelAhead` and `drift` in the start reports; v0.1.6+ resets it every wake |
 | The screen shows a part-drawn install screen after an update | Normal: the launcher installs while the panel sleeps. The next wake (or a button press) runs the new version and redraws the dashboard |
 | Battery shows 100 % for hours | Normal after a full charge: the reading sticks. Use the E-Paper app's reading |
-| Colours are dull | See [TECH-DETAILS §8.3](docs/TECH-DETAILS.md#83-colour). Keep Contrast at 1.0 |
+| Colours are dull | See [TECH-DETAILS §9](docs/TECH-DETAILS.md#9-display-orientation-and-colour). Keep Contrast at 1.0 |
 | The panel flashes every 30 s while debugging | Something is changing the DOM between paints |
 
 ---
@@ -539,6 +537,6 @@ Cadence, schedules and quiet hours come from the device's settings in Tesserae, 
   **[artRybka/Frame](https://github.com/artRybka/Frame/tree/main)** (MIT). They
   include the custom-app alarm, the settle times, the clock behaviour and the VXT
   metadata. No code was copied. See [NOTICES.md](NOTICES.md).
-- The research sources are listed in [TECH-DETAILS §13](docs/TECH-DETAILS.md#13-sources-and-references).
+- The research sources are listed in [TECH-DETAILS §14](docs/TECH-DETAILS.md#14-sources).
 - MIT licence. Not affiliated with Samsung or the Tesserae maintainer. Samsung,
   Tizen and E-Paper are trademarks of their owners.

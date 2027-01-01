@@ -25,9 +25,14 @@
    * Uses a data: URL: blob: URLs do not load from a packaged Tizen app's
    * file:// origin. The decoded image goes in with one DOM change so the
    * e-paper refreshes once.
+   *
+   * opts.stale: a line drawn in a strip along the bottom edge, for a kept
+   * frame shown while Tesserae cannot be reached. The frame itself arrives
+   * already turned for the mount; the strip is HTML and gets the pages' turn.
    */
-  UI.prototype.showImage = function (bytes, env, settleMs) {
+  UI.prototype.showImage = function (bytes, env, settleMs, opts) {
     var self = this;
+    var stale = opts && opts.stale ? String(opts.stale) : '';
     var fmt = (env && env.format) || 'png';
     var type = fmt === 'bmp' ? 'image/bmp' : (fmt === 'jpg' || fmt === 'jpeg' ? 'image/jpeg' : 'image/png');
     return new Promise(function (resolve, reject) {
@@ -41,7 +46,16 @@
           if (!exact) img.classList.add('scaled');
           self.clear();
           self.panel.appendChild(img);
-          self.status('painted ' + (env.render_id || '') + ' ' + img.naturalWidth + 'x' + img.naturalHeight + ' on ' + self.panel.clientWidth + 'x' + self.panel.clientHeight + (exact ? ' (1:1)' : ' (scaled)'), true);
+          if (stale) {
+            var over = self.doc.createElement('div');
+            over.className = 'overlay' + (self.pageRotate ? ' rot' + self.pageRotate : '');
+            var strip = self.doc.createElement('p');
+            strip.className = 'stale';
+            strip.textContent = stale;
+            over.appendChild(strip);
+            self.panel.appendChild(over);   // same task as the image: one e-paper refresh
+          }
+          self.status('painted ' + (stale ? 'the kept frame ' : '') + (env.render_id || '') + ' ' + img.naturalWidth + 'x' + img.naturalHeight + ' on ' + self.panel.clientWidth + 'x' + self.panel.clientHeight + (exact ? ' (1:1)' : ' (scaled)'), true);
           setTimeout(resolve, settleMs || 0);
         };
         img.onerror = function () { reject(new Error('the frame did not decode as an image (format ' + fmt + ')')); };

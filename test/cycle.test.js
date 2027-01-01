@@ -78,6 +78,52 @@ test('pairing: shows the register page once, polls awake, then sleeps on battery
   assert.equal(plan.stayAwake, false); assert.equal(plan.sleepS, 300);
 });
 
+test('pairing on battery: each later try is a cold boot, so they are spaced out up to 6 hours', async () => {
+  let now = 0;
+  const store = memStore({ serverUrl: 'http://srv:8765' });
+  const { cycle, platform } = make(fakeServer(), store, { now: () => now });
+  await cycle.runWake();
+  const sleeps = [];
+  for (let i = 0; i < 8; i++) {
+    now += 11 * 60 * 1000;
+    const plan = await cycle.runWake({ reason: 'scheduled-boot', fresh: true });   // the alarm brought it back
+    assert.equal(plan.stayAwake, false);
+    sleeps.push(plan.sleepS);
+  }
+  assert.deepEqual(sleeps, [300, 900, 1800, 3600, 10800, 21600, 21600, 21600]);
+  // On the charger it keeps asking awake, however long it has been.
+  platform.mains = true;
+  const plan = await cycle.runWake({ reason: 'scheduled-boot', fresh: true });
+  assert.ok(plan.stayAwake); assert.equal(plan.sleepS, 30);
+});
+
+test('pairing: a press of the power button starts a full awake window and the waits over', async () => {
+  let now = 0;
+  const store = memStore({ serverUrl: 'http://srv:8765' });
+  const { cycle } = make(fakeServer(), store, { now: () => now });
+  await cycle.runWake();
+  now = 11 * 60 * 1000;
+  await cycle.runWake({ reason: 'scheduled-boot', fresh: true });
+  now += 6 * 60 * 1000;
+  assert.equal((await cycle.runWake({ reason: 'scheduled-boot', fresh: true })).sleepS, 900);
+  now += 3600 * 1000;
+  let plan = await cycle.runWake({ reason: 'launch', fresh: true, button: 'power' });   // someone is at the panel
+  assert.ok(plan.stayAwake); assert.equal(plan.sleepS, 30);
+  now += 9 * 60 * 1000;
+  assert.ok((await cycle.runWake({ reason: 'poll' })).stayAwake);                       // still inside the new window
+  now += 2 * 60 * 1000;
+  plan = await cycle.runWake({ reason: 'poll' });
+  assert.equal(plan.stayAwake, false); assert.equal(plan.sleepS, 300);                  // and the waits began again
+});
+
+test('pairSleepS as a plain number still means "always that long"', async () => {
+  let now = 0;
+  const store = memStore({ serverUrl: 'http://srv:8765' });
+  const { cycle } = make(fakeServer(), store, { now: () => now, config: { pairSleepS: 600 } });
+  await cycle.runWake();
+  for (let i = 0; i < 3; i++) { now += 11 * 60 * 1000; assert.equal((await cycle.runWake()).sleepS, 600); }
+});
+
 test('register click -> token, immediate first frame, then 304 on the next wake', async () => {
   const server = fakeServer();
   const store = memStore({ serverUrl: 'http://srv:8765' });
@@ -118,22 +164,70 @@ test('204 draws the waiting page once', async () => {
   assert.deepEqual(platform.pages, ['noframe']);
 });
 
-test('401 wipes the token and goes back to pairing', async () => {
+test('a rejected token is dropped only after Tesserae refuses it three wakes in a row', async () => {
   const server = fakeServer(); server.token = 'other';
   const store = memStore({ serverUrl: 'http://srv:8765', token: 'stale', deviceId: 'em32dx_112233', etag: 'r1', screen: 'frame' });
   const { cycle } = make(server, store);
-  const plan = await cycle.runWake();
-  assert.equal(plan.reason, 're-pair'); assert.equal(store.get().token, '');
+  let plan = await cycle.runWake();
+  assert.equal(plan.reason, 'retry after error'); assert.equal(plan.sleepS, 60); assert.equal(store.get().token, 'stale');
+  assert.match(store.get().lastError, /rejected the device token \(1 of 3/);
+  plan = await cycle.runWake();
+  assert.equal(plan.reason, 'retry after error'); assert.equal(store.get().token, 'stale');
+  plan = await cycle.runWake();
+  assert.equal(plan.reason, 're-pair'); assert.equal(store.get().token, ''); assert.ok(plan.stayAwake);
 });
 
-test('network failure backs off and never paints an error over a good frame', async () => {
+test('one rejection followed by a good wake is forgotten', async () => {
+  const server = fakeServer(); server.registered = true;
+  const store = memStore({ serverUrl: 'http://srv:8765', token: 'tok123', deviceId: 'd1' });
+  const { cycle } = make(server, store);
+  server.token = 'other';
+  await cycle.runWake(); await cycle.runWake();
+  assert.equal(store.get().authRejects, 2);
+  server.token = 'tok123';
+  assert.equal((await cycle.runWake()).reason, 'refresh (200)');
+  assert.equal(store.get().authRejects, 0); assert.equal(store.get().backoffStage, 0);
+  server.token = 'other';
+  await cycle.runWake();
+  assert.equal(store.get().token, 'tok123');   // counting starts over
+});
+
+test('a 403 that is not Tesserae\'s own (a proxy\'s error page) never drops the pairing', async () => {
+  const store = memStore({ serverUrl: 'http://srv:8765', token: 't', deviceId: 'x1', screen: 'frame' });
+  const fetch = async () => new Response('<html><body>403 Forbidden</body></html>', { status: 403, headers: { 'Content-Type': 'text/html' } });
+  const cycle = new Cycle({ client: new TC.Client({ fetch }), store, platform: fakePlatform() });
+  for (let i = 0; i < 5; i++) assert.equal((await cycle.runWake()).reason, 'retry after error');
+  assert.equal(store.get().token, 't'); assert.equal(store.get().authRejects, undefined);
+  assert.match(store.get().lastError, /HTML, not JSON/);
+});
+
+test('network failure backs off to one try every 6 hours and never paints an error over a good frame', async () => {
   const store = memStore({ serverUrl: 'http://srv:8765', token: 't', deviceId: 'x1', screen: 'frame' });
   const platform = fakePlatform();
   const cycle = new Cycle({ client: new TC.Client({ fetch: async () => { throw new TypeError('Failed to fetch'); } }), store, platform });
   const sleeps = [];
-  for (let i = 0; i < 6; i++) sleeps.push((await cycle.runWake()).sleepS);
-  assert.deepEqual(sleeps, [60, 120, 300, 900, 1800, 1800]);
+  for (let i = 0; i < 10; i++) sleeps.push((await cycle.runWake()).sleepS);
+  assert.deepEqual(sleeps, [60, 120, 300, 900, 1800, 3600, 10800, 21600, 21600, 21600]);
   assert.deepEqual(platform.pages, []);
+});
+
+test('on external power a wake costs nothing, so the wait stops growing at 30 min', async () => {
+  const store = memStore({ serverUrl: 'http://srv:8765', token: 't', deviceId: 'x1', screen: 'frame' });
+  const platform = fakePlatform(); platform.mains = true;
+  const cycle = new Cycle({ client: new TC.Client({ fetch: async () => { throw new TypeError('Failed to fetch'); } }), store, platform });
+  const sleeps = [];
+  for (let i = 0; i < 8; i++) sleeps.push((await cycle.runWake()).sleepS);
+  assert.deepEqual(sleeps, [60, 120, 300, 900, 1800, 1800, 1800, 1800]);
+});
+
+test('the error page says when the next try is', async () => {
+  const store = memStore({ serverUrl: 'http://srv:8765', token: 't', deviceId: 'x1' });
+  const platform = fakePlatform(); const shown = [];
+  platform.showPage = async (page) => { shown.push(page); };
+  const cycle = new Cycle({ client: new TC.Client({ fetch: async () => { throw new TypeError('Failed to fetch'); } }), store, platform });
+  for (let i = 0; i < 6; i++) await cycle.runWake();
+  assert.equal(shown.length, 1); assert.equal(shown[0].kind, 'error');
+  assert.deepEqual(shown[0].lines, ['Failed to fetch', 'Next try in 15 min']);
 });
 
 test('plannedSleep prefers wake_at on the server clock and clamps', () => {

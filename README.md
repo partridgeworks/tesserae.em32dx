@@ -14,7 +14,12 @@ The client is a signed Tizen web app. It is installed through the panel's
 5. puts the panel into full, Wi-Fi-off deep sleep.
 
 No phone app, Wake-on-LAN, network standby or button-pressing robot is involved.
-A press of the panel's power button wakes it for an ad-hoc update.
+A press of the panel's power button wakes it for an ad-hoc update, and reaches
+Tesserae as a button (`power`: by default the next page of a lineup).
+
+The last dashboard is also kept on the panel. An unchanged one is repainted from
+that copy without a download, and when Tesserae cannot be reached the copy is
+shown, marked as old, while the panel tries again less and less often.
 
 **Why it matters.** The usual way to drive this panel needs network standby,
 which drains the battery in about two days. This app's full sleep with a
@@ -274,8 +279,11 @@ pairs as the stock `circuitpython_generic` kind, and moves itself to
 `app/config.json` is packaged with the app. Production:
 
 ```json
-{ "fwVersion": "0.1.7", "serverUrl": "http://<tesserae-host>:8765", "installUrl": "http://<install-host>:8790/install" }
+{ "fwVersion": "0.1.9", "serverUrl": "http://<tesserae-host>:8765" }
 ```
+
+Leave `installUrl` out: the launcher installs a newer version while the panel
+sleeps, and with the key set the app only stays awake waiting for it.
 
 Keep `fwVersion` equal to the `version` in `app/config.xml`. The launcher only
 installs a package whose version is **newer** than the installed one. See the
@@ -478,17 +486,26 @@ The settings stack, from lowest to highest priority:
 | `codeBase` | (none) | Load the JS from this URL at start (development only) |
 | `rotation` | `270` | Mount rotation. 270 means the native top is on the right as it hangs; 90 is the other way |
 | `gamut` | `spectra_6` | Gamut announced to Tesserae |
-| `installUrl` | (none) | The Custom app URL. With it, the app checks at each start whether a newer version is waiting, and if so stays awake for up to `updateWaitS` before sleeping (at most twice per version). That turned out to be unnecessary, because the launcher installs while the panel sleeps; it only delays the install |
+| `installUrl` | (none) | Leave it unset. With the Custom app URL here, the app checks at each start whether a newer version is waiting, and if so stays awake for up to `updateWaitS` before sleeping (at most twice per version). That turned out to be unnecessary, because the launcher installs while the panel sleeps; it only delays the install |
 | `updateWaitS` | `600` | How long to stay awake when a newer version is waiting (see `installUrl`) |
-| `wakeLeadS` | `30` | Set the alarm this much later than the target. The panel boots a few seconds before its alarm |
+| `wakeLeadS` | `30` | Until a check-in lag has been measured, set the alarm this much later than the target. The panel boots a few seconds before its alarm |
+| `wakeLagS` | learned | How long the check-in trails the alarm (boot, launcher, Wi-Fi, frame request). The alarm rings this much earlier, so the check-in lands when Tesserae expects it. Unset, the app measures it at every alarm wake, from when the alarm really rang by the panel's own clock (and goes by the smaller of its average and its latest reading); set it to pin a value |
+| `checkinAfterS` | `30` | Aim the check-in this long after the moment Tesserae expects it: the middle of the minute it allows. Early is the bad side (the new frame may not be rendered yet), and the drift estimate can be tens of seconds off over a long sleep |
+| `batteryAwakeS` / `batteryMinSleepS` | `300` / `3600` | On battery, a wait from Tesserae that is too short for a cold boot (under `minDeepSleepS`) is spent awake only while the panel has been up less than `batteryAwakeS`. After that it sleeps `batteryMinSleepS` with a wake-up armed and says so in the device log. Without this the idle timer switches the panel off about 10 minutes after the start with nothing armed |
+| `powerButton` | `power` | The Tesserae button a press of the power button on a sleeping panel is sent as. Tesserae's default for `power` is the next page of a lineup; `refresh` renders afresh; `""` sends none |
+| `keepFrame` | `true` | Keep the last frame on the panel (IndexedDB), for an unchanged dashboard after a cold boot and for outages |
 | `idleAwake` | `10MIN` | Idle timer ("Sleep after") while the app works. It is set to `5MIN` just before sleep |
 | `minDeepSleepS` | `300` | Below this, stay awake and poll instead of a full sleep (closer alarms get lost) |
 | `paintSettleS` / `startSettleS` | `60` / `150` | Don't sleep sooner than this after a paint, or after page load |
 | `spareWakeS` | `1800` | On the charger, keep a spare alarm this far ahead (unplugging sends the panel to sleep instantly) |
 | `clockDriftPct` | learned (1.1 until measured) | Aim alarms this % later, for the panel's alarm clock gaining while asleep. Unset, the app measures the rate between clock resets; set it to pin a value |
 | `sleepMinS` / `sleepMaxS` / `sleepDefaultS` | `60` / 7 days / `900` | Clamp for the server's sleep answer |
-| `backoffS` | `[60,120,300,900,1800]` | Retry delays after failed wakes |
-| `pairPollS` / `pairAwakeBudgetS` / `pairSleepS` | `30` / `600` / `300` | Pairing: poll interval, how long to stay awake polling, then sleep between tries |
+| `backoffS` | `[60,120,300,900,1800,3600,10800,21600]` | Retry delays after failed wakes. Waits under `minDeepSleepS` are spent awake; each longer one is a cold boot |
+| `backoffMainsMaxS` | `1800` | On external power, never wait longer than this between retries |
+| `staleAfterFailures` | `2` | Failed wakes in a row before the kept frame is shown on a blank glass, marked as old |
+| `authRejectsToUnpair` | `3` | Wakes in a row Tesserae must reject the token (with its own JSON error) before the pairing is dropped. A proxy's 401/403 page never counts |
+| `wakeBudgetS` | `360` | A wake still running after this counts as failed, so a sleep is always planned |
+| `pairPollS` / `pairAwakeBudgetS` / `pairSleepS` | `30` / `600` / `[300,900,1800,3600,10800,21600]` | Pairing: poll interval, how long to stay awake polling, then the sleeps between tries on battery (a number: always that long). A press of the power button starts the awake window over |
 | `deviceId`, `name`, `kind`, `fallbackKind`, `panelW`, `panelH`, `maxFrameBytes` | | Identity and frame limits; rarely changed |
 
 Cadence, schedules and quiet hours come from the device's settings in Tesserae, not from here.

@@ -25,7 +25,7 @@
         return Promise.resolve(t);
       },
       onExternalPower: function () { return Promise.resolve(qs.get('mains') === '1'); },
-      showFrame: function (bytes, env) { return ui.showImage(bytes, env, 1500 / timescale); },
+      showFrame: function (bytes, env, opts) { return ui.showImage(bytes, env, 1500 / timescale, opts); },
       showPage: function (page) { return ui.showPage(page); },
       sleep: function (plan, wake) {
         var ms = Math.max(1000, plan.sleepS * 1000 / (plan.stayAwake ? 1 : timescale));

@@ -12,8 +12,11 @@ img.frame.scaled { image-rendering: auto; }
 #settings.open { display: block; }
 #settings input { font-size: 40px; width: 100%; box-sizing: border-box; margin: 12px 0 28px; padding: 8px; }
 #settings button { font-size: 40px; margin-right: 24px; padding: 8px 28px; }
+/* A strip over a kept frame shown during an outage: a transparent box the size of the panel, turned like a page, with one line along its bottom edge. */
+.overlay { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; pointer-events: none; }
+.overlay .stale { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; box-sizing: border-box; padding: 18px 40px; background: #fff; color: #000; border-top: 6px solid #000; font: 700 40px/1.25 "SamsungOne", "Helvetica Neue", Arial, sans-serif; }
 /* Portrait pages on the landscape page: box is viewport-height wide, turned clockwise (rot90) or counter-clockwise (rot270). */
-.page.rot90, .page.rot270 { width: 100vh; height: 100vw; transform-origin: top left; }
-.page.rot90 { transform: translateX(100vw) rotate(90deg); }
-.page.rot270 { transform: translateY(100vh) rotate(-90deg); }
-.page.rot180 { transform: rotate(180deg); }
+.page.rot90, .page.rot270, .overlay.rot90, .overlay.rot270 { width: 100vh; height: 100vw; transform-origin: top left; }
+.page.rot90, .overlay.rot90 { transform: translateX(100vw) rotate(90deg); }
+.page.rot270, .overlay.rot270 { transform: translateY(100vh) rotate(-90deg); }
+.page.rot180, .overlay.rot180 { transform: rotate(180deg); }

@@ -31,6 +31,19 @@
     return !!err && err.name === 'HttpError' && (err.status === 401 || err.status === 403);
   }
 
+  /**
+   * A 401/403 that Tesserae itself wrote. Its errors are JSON with an "error"
+   * field; a reverse proxy's error page or a captive portal answers the same
+   * status without one, and that says nothing about the device token.
+   */
+  function isTokenRejection(err) {
+    if (!isAuthError(err)) return false;
+    try {
+      var j = JSON.parse(String(err.body || ''));
+      return !!(j && typeof j === 'object' && j.error);
+    } catch (e) { return false; }
+  }
+
   function serverMessage(body) {
     body = String(body || '').trim();
     if (!body) return '';
@@ -79,7 +92,12 @@
     this.clientName = opts.userAgent || 'tesserae-em32dx';
   }
 
-  Client.prototype._request = function (method, url, headers, body, timeoutMs) {
+  /**
+   * One request. `read(resp)` turns the response into the caller's result, and
+   * the time limit covers it: a body that stalls after the headers have
+   * arrived must not hang the wake (the limit used to stop at the headers).
+   */
+  Client.prototype._request = function (method, url, headers, body, timeoutMs, read) {
     var self = this;
     var ctl = typeof AbortController === 'function' ? new AbortController() : null;
     var timer = null;
@@ -91,6 +109,7 @@
     }
     if (ctl) init.signal = ctl.signal;
     var p = self.fetch(url, init);
+    if (read) p = p.then(read);
     var limit = timeoutMs || self.timeoutMs;
     var timeout = new Promise(function (_, reject) {
       timer = setTimeout(function () {
@@ -98,9 +117,9 @@
         reject(new Error('timed out after ' + Math.round(limit / 1000) + ' s: ' + method + ' ' + url));
       }, limit);
     });
-    return Promise.race([p, timeout]).then(function (resp) {
+    return Promise.race([p, timeout]).then(function (out) {
       clearTimeout(timer);
-      return resp;
+      return out;
     }, function (err) {
       clearTimeout(timer);
       throw err;
@@ -123,7 +142,7 @@
     }
     var headers = {};
     if (code) headers['X-Pairing-Code'] = code;
-    return this._request('POST', stripSlash(base) + path, headers, identity).then(function (resp) {
+    return this._request('POST', stripSlash(base) + path, headers, identity, 0, function (resp) {
       return readText(resp).then(function (text) {
         if (resp.status !== 200 && resp.status !== 201) throw fail(resp, text);
         var out;
@@ -193,7 +212,7 @@
     }
     var headers = authHeaders(session);
     if (etag) headers['If-None-Match'] = quoteETag(etag);
-    return this._request('GET', url, headers).then(function (resp) {
+    return this._request('GET', url, headers, undefined, 0, function (resp) {
       return readText(resp).then(function (text) {
         var out = { status: resp.status, etag: unquoteETag(resp.headers.get('ETag')) };
         if (resp.status === 304 || resp.status === 204) return out;
@@ -211,7 +230,7 @@
 
   /** Heartbeat. Resolves the server's {next_poll_s, wake_at?, server_time, config, ...}. */
   Client.prototype.status = function (session, body) {
-    return this._request('POST', devicePath(session, 'status'), authHeaders(session), body || {}).then(function (resp) {
+    return this._request('POST', devicePath(session, 'status'), authHeaders(session), body || {}, 0, function (resp) {
       return resp.text().then(function (text) {
         if (resp.status !== 200) throw fail(resp, text);
         try { return JSON.parse(text || '{}'); } catch (e) { throw new Error('could not decode the status response'); }
@@ -222,8 +241,8 @@
   /** Forward a line to Settings -> Events. Advisory: callers should ignore failures. */
   Client.prototype.log = function (session, level, msg) {
     if (!session || !session.token) return Promise.reject(new Error('not paired'));
-    return this._request('POST', devicePath(session, 'log'), authHeaders(session), { level: level, msg: String(msg).slice(0, 2000) }, 15000)
-      .then(function (resp) {
+    return this._request('POST', devicePath(session, 'log'), authHeaders(session), { level: level, msg: String(msg).slice(0, 2000) }, 15000,
+      function (resp) {
         return resp.text().then(function (text) { if (resp.status !== 200) throw fail(resp, text); return true; });
       });
   };
@@ -231,7 +250,7 @@
   /** Download a frame artefact. Frame URLs are unauthenticated on the LAN: never send the token. */
   Client.prototype.download = function (url, maxBytes) {
     maxBytes = maxBytes || 32 * 1024 * 1024;
-    return this._request('GET', url, {}, undefined, 120000).then(function (resp) {
+    return this._request('GET', url, {}, undefined, 120000, function (resp) {
       if (resp.status !== 200) return resp.text().then(function (t) { throw fail(resp, t); });
       var len = parseInt(resp.headers.get('Content-Length') || '0', 10);
       if (len > maxBytes) throw new Error('frame is ' + len + ' bytes, over the ' + maxBytes + '-byte limit');
@@ -247,6 +266,7 @@
     Client: Client,
     HttpError: HttpError,
     isAuthError: isAuthError,
+    isTokenRejection: isTokenRejection,
     DEVICE_ID_RE: DEVICE_ID_RE,
     _internal: { serverMessage: serverMessage, parseRetryAfter: parseRetryAfter, absolute: absolute, quoteETag: quoteETag, unquoteETag: unquoteETag }
   };

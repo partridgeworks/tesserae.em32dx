@@ -8,7 +8,7 @@
 (function () {
   'use strict';
   var qs = new URLSearchParams(location.search);
-  var running = false, pending = null, platform, cycle, ui;
+  var running = false, pending = null, platform, cycle, ui, cache = null;
 
   function loadPackagedConfig() {
     return fetch('config.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; });
@@ -25,17 +25,30 @@
   function wake(trigger) {
     if (running) { pending = trigger; return; }
     running = true;
+    // A wake that starts while the platform is settling towards sleep takes over: whatever
+    // timer the last plan left (settle, poll, still-up) must not fire into this one.
+    if (platform.hold) platform.hold();
     cycle.runWake(trigger).then(function (plan) {
       running = false;
       if (pending) { var t = pending; pending = null; return wake(t); }
       if (plan.reason === 'unconfigured') { openSettings(); return; }
       forwardNotes();
-      return platform.sleep(plan, wake);
+      return sleep(plan);
     }, function (err) {
       // runWake never rejects by design; this is a last-ditch guard.
       running = false;
       ui.status('unexpected: ' + (err && err.message));
-      return platform.sleep({ sleepS: 300, reason: 'unexpected error', stayAwake: false }, wake);
+      return sleep({ sleepS: 300, reason: 'unexpected error', stayAwake: false });
+    });
+  }
+
+  /** Hand the plan to the platform. If that itself fails, never sit idle with nothing armed: try again. */
+  function sleep(plan) {
+    var done;
+    try { done = Promise.resolve(platform.sleep(plan, wake)); } catch (e) { done = Promise.reject(e); }
+    return done.catch(function (e) {
+      ui.status('sleep failed: ' + (e && e.message) + '; trying again in 5 min');
+      setTimeout(function () { wake({ reason: 'sleep-failed' }); }, 300000);
     });
   }
 
@@ -66,13 +79,16 @@
       var url = document.getElementById('server-url').value.trim().replace(/\/+$/, '');
       if (!/^https?:\/\/[^/]+/.test(url)) { document.getElementById('settings-info').textContent = 'Enter a URL like http://192.168.1.4:8765'; return; }
       var st = cycle.state();
-      if (st.serverUrl !== url) cycle.save({ serverUrl: url, token: '', etag: '', screen: '', pairingSince: null });
+      if (st.serverUrl !== url) {
+        cycle.save({ serverUrl: url, token: '', etag: '', cachedEtag: '', screen: '', pairingSince: null, pairStage: 0, authRejects: 0 });
+        if (cache) cache.clear();   // the kept frame came from the other server
+      }
       closeSettings();
       wake({ reason: 'settings' });
     };
     document.getElementById('pair-code').onclick = function () {
       var code = document.getElementById('code').value;
-      cycle.pairWithCode(code).then(function (plan) { closeSettings(); platform.sleep(plan, wake); },
+      cycle.pairWithCode(code).then(function (plan) { closeSettings(); sleep(plan); },
         function (e) { document.getElementById('settings-info').textContent = e.message; });
     };
     document.getElementById('forget').onclick = function () { cycle.unpair('forgotten from settings'); closeSettings(); wake({ reason: 'forget' }); };
@@ -96,14 +112,21 @@
     platform = window.TesseraePlatforms[name](ui, cfg);
     var store = new window.TesseraeStore(platform.storage || window.localStorage);
     var client = new window.TesseraeClient.Client({ userAgent: 'tesserae-em32dx/' + (cfg.fwVersion || '0.1.0') + ' (' + platform.name + ')' });
+    // The last frame, kept on the panel (framecache.js). What does not work is said once in Tesserae's device log.
+    if (window.TesseraeFrameCache && cfg.keepFrame !== false) {
+      cache = new window.TesseraeFrameCache(window.indexedDB, function (line) {
+        ui.status(line);
+        if (platform.notes) platform.notes.push(line);
+      });
+    }
     cycle = new window.TesseraeCycle({
-      client: client, store: store, platform: platform, config: cfg,
+      client: client, store: store, platform: platform, cache: cache, config: cfg,
       log: function (lvl, msg) { ui.status(lvl + ': ' + msg); }
     });
     // Seed the server URL from config.json or ?server= on first run.
     var seed = qs.get('server') || cfg.serverUrl;
     if (seed && !cycle.state().serverUrl) cycle.save({ serverUrl: seed.replace(/\/+$/, '') });
-    if (qs.has('reset')) { store.clear(); if (seed) cycle.save({ serverUrl: seed }); }
+    if (qs.has('reset')) { store.clear(); if (cache) cache.clear(); if (seed) cycle.save({ serverUrl: seed }); }
     // Every start is a fresh, blank page (and after a cold boot the launcher has
     // drawn over the glass), so never trust a persisted "frame is showing".
     cycle.save({ screen: '' });
